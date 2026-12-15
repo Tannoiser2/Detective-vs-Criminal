@@ -5,6 +5,10 @@
   "online": true,
   "sezione": "conversione",
   "ordine": 206,
-  "generi": ["Storici", "Famiglia"],
-  "bgg": 436577
+  "generi": [
+    "Storici",
+    "Famiglia"
+  ],
+  "bgg": 436577,
+  "gioca": "https://detective-vs-criminal.ludoteca-digitale.com/"
 }

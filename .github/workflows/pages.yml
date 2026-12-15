@@ -1,6 +1,7 @@
 # Costruisce la versione web di Detectives vs Criminals (tavolo con Godot + pagina dei telefoni) e lascia il pacchetto per la ludoteca privata.
 # Non parte a ogni modifica: si avvia a mano (Actions → Pubblica → Run workflow)
 # oppure con un commit che nel messaggio contiene [pubblica].
+# Niente GitHub Pages: il gioco contiene scansioni e sta solo sulla ludoteca privata.
 # Il pacchetto del sito resta su GitHub: la ludoteca privata lo prende da lì (qui non ci sono segreti).
 name: Pubblica
 
@@ -11,8 +12,6 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
@@ -47,14 +46,3 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: build/web
-
-  deploy:
-    needs: build
-    if: ${{ !github.event.repository.private }}
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4
