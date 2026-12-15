@@ -37,16 +37,18 @@ func _init() -> void:
 	var vinte := {}
 	var usati := {}
 	var t0 := Time.get_ticks_msec()
-	for g in 300:
+	for g in 450:
+		# le ultime 150 sono nella variante per due (Azioni e mano in comune)
+		var due := g >= 300
 		m = Motore.new()
-		var sh := g % 2 == 1
+		var sh := g % 2 == 1 and not due
 		var tutti_d := ["zack", "sofia", "naira", "zoltan", "eva", "irene", "sherlock", "watson", "mycroft", "lestrade"]
 		var tutti_c := ["zack", "sofia", "naira", "zoltan", "dimitriy", "irene", "moriarty"]
 		tutti_c.shuffle()
 		var c := ["moriarty"] if sh else tutti_c.slice(0, 2)
 		var d := tutti_d.filter(func(x): return not x in c)
 		d.shuffle()
-		m.nuova({"var": "sherlock" if sh else "base", "crim": c, "det": d.slice(0, 2), "seme": g, "tesori": 5 if g % 10 == 0 else 3})
+		m.nuova({"var": "sherlock" if sh else "base", "due": due, "crim": c, "det": d.slice(0, 2), "seme": g, "tesori": 5 if g % 10 == 0 else 3})
 		var n := 0
 		while m.s.vince == "" and n < 6000:
 			var o := m.opzioni()
@@ -75,7 +77,19 @@ func _init() -> void:
 						print("CRED persa ", g, " n", n, " ", x, " ", k, " ", m.s.diario[-1]); err += 1
 						m.s.vince = "x"
 			var tot: int = m.s.mazzo.size() + m.s.scarti.size() + m.s.pian.C.size() + m.s.pian.D.size() + (1 if m.s.bomba != "" else 0)
-			for p in m.s.pers:
+			if n % 25 == 0:
+				# salvataggio e ripresa: le mani in comune devono restare collegate
+				var m3 := Motore.new()
+				m3.carica(JSON.parse_string(JSON.stringify(m.s)))
+				m = m3
+			if due:
+				for sq in ["C", "D"]:
+					var pp := m.di_squadra(sq)
+					if not is_same(m.s.pers[pp[0]].mano, m.s.pers[pp[1]].mano):
+						print("MANI divise ", g, x); err += 1
+				if m.s.attivo.begins_with("P") and m.fatte(m.s.attivo) > 4:
+					print("TROPPE AZIONI ", g, x); err += 1
+			for p in (m.mani("C") + m.mani("D")).map(func(i): return m.s.pers[i]):
 				tot += p.mano.size()
 				if p.mano.size() > 5:
 					print("MANO >5 ", g, x); err += 1
@@ -84,7 +98,7 @@ func _init() -> void:
 				break
 			JSON.stringify(m.s)
 		vinte[m.s.vince] = vinte.get(m.s.vince, 0) + 1
-	print("300 partite a caso: ", vinte, " in ", Time.get_ticks_msec() - t0, " ms")
+	print("450 partite a caso (150 in due): ", vinte, " in ", Time.get_ticks_msec() - t0, " ms")
 	for k in Dati.SPECIALI:
 		if not usati.has("speciale:" + k):
 			print("speciale mai usata: ", k)

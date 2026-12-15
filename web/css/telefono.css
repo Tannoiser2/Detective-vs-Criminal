@@ -46,6 +46,8 @@ button { font-family: 'Josefin', sans-serif; font-weight: 700; color: #e6dbc4; c
 .zoom button:first-child { right: 54px; }
 /* comandi */
 .sotto { flex: 1 1 34%; min-height: 120px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; background: #262e40; border: 2px solid #0c0e14; border-radius: 8px; padding: 7px; }
+/* nel Turno i pulsanti stanno tutti in vista: è la mappa a stringersi */
+.sotto.turno { flex: 0 0 auto; min-height: 30%; max-height: 62%; }
 .domanda { font: 700 18px/1.15 'Josefin', sans-serif; color: #dbab52; padding-top: 3px; }
 .aiuto { font-style: italic; } .azioni .aiuto { width: 100%; }
 .azioni, .elenco { display: flex; flex-wrap: wrap; gap: 5px; }

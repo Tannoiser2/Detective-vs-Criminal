@@ -66,7 +66,8 @@ static func dist(a: String, b: String) -> int:
 	return DIST[a][b]
 
 # ------------------------------------------------------------------ inizio
-## cfg: {var: "base"|"sherlock", tesori: 3|5, crim: [id, id], det: [id, id], seme}
+## cfg: {var: "base"|"sherlock", tesori: 3|5, due: bool, crim: [id, id], det: [id, id], seme}
+## due = variante per due giocatori: 4 Azioni in comune fra i due personaggi della squadra e una sola mano di carte
 func nuova(cfg: Dictionary) -> void:
 	if cfg.has("seme"):
 		rng.seed = int(cfg.seme)
@@ -79,6 +80,7 @@ func nuova(cfg: Dictionary) -> void:
 		"ev": [], "evs": [], "evento": "", "avv": [], "per": 0,
 		"tes": [], "rubati": [], "tdisp": [], "cdisp": [], "dec": [], "cred": {},
 		"neve": false, "pioggia": "", "titanic": false, "diff": false, "sab": "",
+		"due": bool(cfg.get("due", false)) and not sh, "camb": false,
 		"tens": [], "bomba": "", "bcred": {}, "luc": 3, "esplose": [], "diario": [], "n": 0, "tracce": [],
 	}
 	var crim: Array = cfg.crim
@@ -86,6 +88,7 @@ func nuova(cfg: Dictionary) -> void:
 		s.pers.append({"id": id, "sq": "C", "c": "", "nas": false, "tac": [], "mano": [], "us": [], "un": 0, "sdr": false})
 	for id in cfg.det:
 		s.pers.append({"id": id, "sq": "D", "c": "", "nas": false, "tac": [], "mano": [], "us": [], "un": 0, "sdr": false})
+	_unisci_mani()
 	for i in (2 if sh else 4):
 		s.ag.append({"c": "", "us": [], "un": 0, "sdr": false})
 	for i in 2:
@@ -134,6 +137,7 @@ func _mescola(a: Array) -> Array:
 
 func carica(d: Dictionary) -> void:
 	s = _interi(d)
+	_unisci_mani()
 
 ## JSON trasforma gli interi in decimali: si torna agli interi
 static func _interi(v):
@@ -150,7 +154,41 @@ static func _interi(v):
 func copia() -> Motore:
 	var m := Motore.new()
 	m.s = s.duplicate(true)
+	m._unisci_mani()
 	return m
+
+# ------------------------------------------------------------------ variante per due giocatori
+func in_due() -> bool:
+	return s.get("due", false)
+
+## nella variante per due i personaggi di una squadra hanno la stessa mano: è proprio lo stesso elenco,
+## da ricollegare dopo ogni copia o caricamento
+func _unisci_mani() -> void:
+	if not in_due():
+		return
+	for sq in ["C", "D"]:
+		var l := di_squadra(sq)
+		for p in l.slice(1):
+			s.pers[p].mano = s.pers[l[0]].mano
+
+## un personaggio per ogni mano di carte della squadra
+func mani(sq: String) -> Array:
+	return di_squadra(sq).slice(0, 1) if in_due() else di_squadra(sq)
+
+## Azioni già spese nel Turno: in due si contano insieme quelle dei due personaggi
+func fatte(b: String) -> int:
+	if b[0] != "P" or not in_due():
+		return pezzo(b).un
+	var n := 0
+	for p in di_squadra(squadra(b)):
+		n += s.pers[p].un
+	return n
+
+## chi compie un'azione sulle carte: il personaggio, oppure tutta la squadra se la mano è una sola
+func _con_mano(p: int, uno: String, tanti: String) -> String:
+	if in_due():
+		return ("I Criminali " if s.pers[p].sq == "C" else "I Detective ") + tanti
+	return nomep(p) + " " + uno
 
 # ------------------------------------------------------------------ utilità
 func sherlock() -> bool:
@@ -410,7 +448,8 @@ func _cred_norm(i: int, d: Dictionary) -> void:
 			d["|" + c] = 1.0
 		tot = NOMI.size()
 	for k in d:
-		d[k] = d[k] / tot
+		# mai sotto il miliardesimo: salvando, un numero più piccolo diventerebbe zero e la possibilità sparirebbe
+		d[k] = maxf(d[k] / tot, 1e-9)
 	s.cred[str(i)] = d
 
 func _cred_muovi(i: int, dichiarati, auto := false) -> void:
@@ -437,7 +476,7 @@ func _cred_passo(i: int) -> void:
 		var b: String = k.get_slice("|", 1)
 		for x in VIC[b]:
 			var kk := "%s|%s" % [b, x]
-			nuovo[kk] = nuovo.get(kk, 0.0) + cred[k] / VIC[b].size()
+			nuovo[kk] = nuovo.get(kk, 0.0) + float(cred[k]) / VIC[b].size()   # dopo un caricamento 1.0 è diventato 1
 	_cred_norm(i, nuovo)
 
 func _cred_filtra(i: int, f: Callable) -> void:
@@ -672,7 +711,7 @@ func chi_tocca() -> Dictionary:
 
 func elementi(sq: String) -> Array:
 	var r := []
-	for i in di_squadra(sq):
+	for i in mani(sq):
 		r.append("P%d" % i)
 	if not in_gioco("A" if sq == "D" else "S").is_empty():
 		r.append("AG" if sq == "D" else "SC")
@@ -696,7 +735,7 @@ func _avanza() -> void:
 			_inizia_round()
 			continue
 		if s.attivo != "":
-			if s.attivo[0] == "P" and pezzo(s.attivo).un >= max_azioni(s.attivo):
+			if s.attivo[0] == "P" and fatte(s.attivo) >= max_azioni(s.attivo):
 				_fine_turno()
 				continue
 			if s.attivo[0] != "P":
@@ -752,6 +791,11 @@ func _fine_turno() -> void:
 		for b in in_gioco("A" if s.attivo == "AG" else "S"):
 			pezzo(b).sdr = false
 	s.fatti.append(s.attivo)
+	if in_due() and s.attivo[0] == "P":
+		for i in di_squadra(s.fase):
+			if not "P%d" % i in s.fatti:
+				s.fatti.append("P%d" % i)
+	s.camb = false
 	s.attivo = ""
 
 # ------------------------------------------------------------------ carte Evento
@@ -802,13 +846,13 @@ func _evento() -> void:
 				s.pioggia = area(c)
 				_scrivi("Piove nell'%s." % Dati.AREE[s.pioggia])
 		"e88":
-			_dec({"k": "prendipian", "sq": "C", "l": cri, "da": "D"})
+			_dec({"k": "prendipian", "sq": "C", "l": mani("C"), "da": "D"})
 		"e72":
-			_dec({"k": "prendipian", "sq": "D", "l": det, "da": "C"})
+			_dec({"k": "prendipian", "sq": "D", "l": mani("D"), "da": "C"})
 		"e58":
-			_dec({"k": "prendipian", "sq": "D", "l": det, "da": "D"})
+			_dec({"k": "prendipian", "sq": "D", "l": mani("D"), "da": "D"})
 		"e57":
-			_dec({"k": "prendipian", "sq": "C", "l": cri, "da": "C"})
+			_dec({"k": "prendipian", "sq": "C", "l": mani("C"), "da": "C"})
 		"e74", "e73":
 			var c := _pesca_mazzo()
 			if c != "":
@@ -830,18 +874,18 @@ func _evento() -> void:
 		"e64":
 			_dec({"k": "muovi1", "sq": "C", "l": in_gioco("A"), "n": 1})
 		"e63":
-			_dec({"k": "scambio", "sq": "D", "l": det, "pian": ["D"], "n": 1})
+			_dec({"k": "scambio", "sq": "D", "l": mani("D"), "pian": ["D"], "n": 1})
 		"e62":
-			_dec({"k": "scambio", "sq": "C", "l": cri, "pian": ["C"], "n": 1})
+			_dec({"k": "scambio", "sq": "C", "l": mani("C"), "pian": ["C"], "n": 1})
 		"e61", "e60":
-			_dec({"k": "chipesca", "sq": "C", "l": cri, "n": 1})
-			_dec({"k": "chipesca", "sq": "D", "l": det, "n": 1})
+			_dec({"k": "chipesca", "sq": "C", "l": mani("C"), "n": 1})
+			_dec({"k": "chipesca", "sq": "D", "l": mani("D"), "n": 1})
 		"e59":
 			_dec({"k": "cambiatesoro", "sq": "C"})
 		"e56", "s5", "s9":
-			_dec({"k": "chipesca", "sq": "D", "l": det, "n": 1})
+			_dec({"k": "chipesca", "sq": "D", "l": mani("D"), "n": 1})
 		"e55":
-			_dec({"k": "chipesca", "sq": "C", "l": cri, "n": 1})
+			_dec({"k": "chipesca", "sq": "C", "l": mani("C"), "n": 1})
 		"s1":
 			pesca(0)
 		"s2":
@@ -867,7 +911,7 @@ func _evento() -> void:
 		"s12":
 			var n := in_gioco("A").filter(func(b): return not tesi.call(b)).size()
 			if n > 0:
-				_dec({"k": "chipesca", "sq": "D", "l": det, "n": n})
+				_dec({"k": "chipesca", "sq": "D", "l": mani("D"), "n": n})
 		"s13":
 			s.diff = true
 		"s14":
@@ -925,6 +969,8 @@ func opzioni() -> Array:
 	var r := []
 	if s.attivo[0] == "P":
 		r = _opz_pers(int(s.attivo.substr(1)))
+		if in_due():
+			r.append({"t": "cambia", "e": "P%d" % compagno(int(s.attivo.substr(1)))})
 	else:
 		for b in in_gioco("A" if s.attivo == "AG" else "S"):
 			r.append_array(_opz_unita(b))
@@ -1060,6 +1106,8 @@ func _puo_pers(p: int) -> bool:
 			return z.mano.size() < 5 and not s.scarti.is_empty()
 		"naira":
 			var q := compagno(p)
+			if in_due():
+				return false   # la mano è già in comune
 			return q >= 0 and ((z.mano.size() > 0 and s.pers[q].mano.size() < 5) or (z.mano.size() < 5 and s.pers[q].mano.size() > 0))
 		"zoltan":
 			return z.mano.size() > 0 and s.pian.C.size() + s.pian.D.size() > 0
@@ -1105,6 +1153,11 @@ func esegui(o: Dictionary) -> void:
 		_fine_turno()
 		_avanza()
 		return
+	if o.t == "cambia":
+		s.attivo = o.e
+		s.camb = true
+		return
+	s.camb = false
 	var b: String = o.get("b", s.attivo)
 	var z := pezzo(b)
 	var p := int(b.substr(1)) if b[0] == "P" else -1
@@ -1734,7 +1787,7 @@ func _esegui_dec(d: Dictionary, o: Dictionary) -> void:
 		"prendipian":
 			s.pian[d.da].erase(o.k)
 			s.pers[int(o.q)].mano.append(o.k)
-			_scrivi("%s prende %s dalla Pianificazione%s." % [nomep(int(o.q)), _carta(o.k), " avversaria" if d.da != d.sq else ""])
+			_scrivi("%s %s dalla Pianificazione%s." % [_con_mano(int(o.q), "prende", "prendono"), _carta(o.k), " avversaria" if d.da != d.sq else ""])
 		"scambio":
 			if not no:
 				s.dec.push_front({"k": "scambio2", "sq": d.sq, "p": d.p, "chi": int(o.q), "dai": o.k, "pian": d.pian, "l": d.l, "n": d.n})
@@ -1743,12 +1796,12 @@ func _esegui_dec(d: Dictionary, o: Dictionary) -> void:
 			s.pian[o.pian][i] = d.dai
 			s.pers[d.chi].mano.erase(d.dai)
 			s.pers[d.chi].mano.append(o.k)
-			_scrivi("%s scambia %s con %s." % [nomep(d.chi), _carta(d.dai), _carta(o.k)])
+			_scrivi("%s %s con %s." % [_con_mano(d.chi, "scambia", "scambiano"), _carta(d.dai), _carta(o.k)])
 			if d.n > 1:
 				s.dec.push_front({"k": "scambio", "sq": d.sq, "p": d.p, "l": d.l, "pian": d.pian, "n": d.n - 1})
 		"chipesca":
 			var f := pesca(int(o.q), d.n)
-			_scrivi("%s pesca %s." % [nomep(int(o.q)), "una carta" if f == 1 else "%d carte" % f])
+			_scrivi("%s %s." % [_con_mano(int(o.q), "pesca", "pescano"), "una carta" if f == 1 else "%d carte" % f])
 		"passa":
 			if not no:
 				s.pers[int(o.q)].mano.erase(o.k)
@@ -1883,5 +1936,5 @@ func _piazza(b: String, c: String) -> void:
 	_scrivi("%s parte da %s." % [_mai(nome(b)), nome_citta(c)])
 
 func _dopo_preparazione() -> void:
-	for p in s.pers.size():
+	for p in mani("C") + mani("D"):   # una carta per giocatore
 		pesca(p)

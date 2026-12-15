@@ -17,10 +17,13 @@ Si apre da `https://detective-vs-criminal.ludoteca-digitale.com/`.
 ## Le regole
 
 Gioco base (3 o 5 Tesori) e Sherlock Holmes, con tutti i 12 personaggi scansionati, 28 Azioni Speciali e 51 Eventi.
-Il regolamento completo è nel gioco (19 pagine, compresi i chiarimenti sui punti che il libretto lascia aperti), insieme a
-due tutorial guidati: uno da Detective e uno da Criminale.
+Il regolamento completo è nel gioco (20 pagine, compresi i chiarimenti sui punti che il libretto lascia aperti), insieme a
+tre tutorial guidati: da Detective, da Criminale e per la partita in due.
 
-Non ci sono: la variante per due giocatori con le Azioni in comune, Rain & Fog e Dracula.
+Nel gioco base c'è anche la variante del regolamento per due giocatori: 4 Azioni in comune fra i due personaggi e una sola
+mano di carte (`s.due` nel motore).
+
+Non ci sono: Rain & Fog e Dracula.
 
 ## Come ragiona l'IA
 
@@ -32,7 +35,8 @@ Non ci sono: la variante per due giocatori con le Azioni in comune, Rain & Fog e
 - **Criminali**: si dividono i Tesori, raccolgono i colori che servono, scelgono la mossa guardando che cosa saprebbe la
   polizia dopo, rubano a inizio Turno per sparire subito dopo.
 - In 200 partite automatiche per modalità, a livello Normale: gioco base 100 a 100; Sherlock Holmes 93 a Moriarty e 107 ai
-  Detective.
+  Detective. Nella variante per due (240 partite) i Criminali ne vincono circa una su tre: gli Agenti tengono tutte le loro
+  Azioni, i Criminali ne hanno metà.
 
 ## Online e segreti
 
@@ -46,7 +50,7 @@ questo le cose segrete (posizioni, carte, Città dei Tesori, mosse) viaggiano ci
   tutorial, `scripts/main.gd` tavolo, `scripts/rete.gd` ponte con la pagina web; `web/` pagina dei telefoni.
 - Dati e immagini: `tools/dati.py` (città, strade, carte), `tools/mappa_it.py` (nomi italiani sulla mappa),
   `tools/ritagli.py` (ritagli di scansioni e modulo TTS), `tools/testi_web.gd` (regolamento per i telefoni).
-- Prove: `tests/regole.gd` (mappa e 300 partite a caso), `tests/speciali.gd` (ogni Azione Speciale), `tests/sim.gd` (partite
+- Prove: `tests/regole.gd` (mappa e 450 partite a caso, 150 in due), `tests/speciali.gd` (ogni Azione Speciale), `tests/sim.gd` (partite
   fra IA), `tests/tutorial.gd`, `tests/tocco.gd` (trascinamento e pizzico), `tests/foto.gd` (schermate), `tests/browser.py`
   (tavolo e due telefoni nel browser), `tools/controlla_glifi.py`.
 - Pubblicazione solo a richiesta: Actions, *Pubblica*, *Run workflow*, oppure un commit con `[pubblica]` nel messaggio. La

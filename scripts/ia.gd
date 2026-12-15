@@ -45,6 +45,19 @@ static func scegli(m: Motore, liv := "normale", rng: RandomNumberGenerator = nul
 		rum *= 0.4
 	elif m.s.attivo == "":
 		v = o.map(func(x): return _ordine(m, x.e))
+	elif m.in_due() and m.s.attivo[0] == "P":
+		# Azioni in comune: si confrontano le mosse dei due personaggi e gioca chi ha la migliore
+		o = o.filter(func(x): return x.t != "cambia")
+		v = _voti_det(m, o, liv) if m.s.fase == "D" else _voti_crim(m, o, liv)
+		if not m.s.camb:
+			var io: String = m.s.attivo
+			m.s.attivo = "P%d" % m.compagno(int(io.substr(1)))
+			var o2 := m.opzioni().filter(func(x): return not x.t in ["cambia", "fine"])
+			var v2 := _voti_det(m, o2, liv) if m.s.fase == "D" else _voti_crim(m, o2, liv)
+			for x in o2:
+				o.append({"t": "cambia", "e": m.s.attivo})
+			v.append_array(v2)
+			m.s.attivo = io
 	elif m.s.fase == "D":
 		v = _voti_det(m, o, liv)
 	else:
@@ -146,7 +159,7 @@ static func _voto_det(m: Motore, x: Dictionary, h: Dictionary, presi: Dictionary
 		return 0.0
 	var b: String = x.get("b", m.s.attivo)
 	var z := m.pezzo(b)
-	var resta: int = m.max_azioni(b) - z.un - 1
+	var resta: int = m.max_azioni(b) - m.fatte(b) - 1
 	var pian: Array = m.s.pian.D
 	match x.t:
 		"indaga":
@@ -308,6 +321,23 @@ static func _obiettivi(m: Motore, p: int) -> Array:
 		return [r[0]] if a0 <= a1 else [r[1]]
 	return r
 
+## in due la mano è una sola: le carte si raccolgono per il furto più vicino a riuscire, chiunque dei due lo faccia
+static func _ob_carte(m: Motore, p: int) -> Array:
+	if not m.in_due():
+		return _obiettivi(m, p)
+	var r := []
+	var mn := 1e9
+	for q in m.di_squadra("C"):
+		if m.s.pers[q].c == "":
+			continue
+		for t in m.s.tes:
+			var ob := {"c": t.c, "q": m.costo(t), "id": t.id, "l": t.l}
+			var w := _quanto(m, q, ob)
+			if w < mn:
+				mn = w
+				r = [ob]
+	return r
+
 static func _quanto(m: Motore, p: int, ob: Dictionary) -> float:
 	var z: Dictionary = m.s.pers[p]
 	return MOSSE[z.c][ob.c] + 0.45 * _mancano(z.mano, ob.q)
@@ -407,7 +437,7 @@ static func _voti_crim(m: Motore, o: Array, _liv: String) -> Array:
 	var memo := {}
 	var passo := {}
 	var serve := 0
-	for t in ob:
+	for t in _ob_carte(m, p):
 		serve = maxi(serve, _mancano(z.mano, t.q))
 	if ob.is_empty():
 		serve = 5 - z.mano.size()
@@ -420,7 +450,7 @@ static func _utile(m: Motore, p: int, k: String, ob: Array) -> float:
 	if m.sherlock():
 		return 1.0 if not Motore.area(k) in m.s.tens else 0.0
 	var z: Dictionary = m.s.pers[p]
-	for t in ob:
+	for t in (_ob_carte(m, p) if m.in_due() else ob):
 		var con: Array = z.mano + [k]
 		var col := Motore.colore_carta(k)
 		var n: int = z.mano.filter(func(y): return Motore.colore_carta(y) == col).size()
@@ -631,7 +661,7 @@ static func _valore_carta(m: Motore, p: int, k: String) -> float:
 			return 0.2
 		return 3.0 - 0.6 * MOSSE[z.c][k]
 	var w := 0.3 if Motore.colore_carta(k) == "V" else 0.0
-	for t in _obiettivi(m, p):
+	for t in _ob_carte(m, p):
 		if t.q[Motore.colore_carta(k)] > 0:
 			var n: int = z.mano.filter(func(y): return Motore.colore_carta(y) == Motore.colore_carta(k)).size()
 			w += 2.0 if n <= t.q[Motore.colore_carta(k)] else 0.6

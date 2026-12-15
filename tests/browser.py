@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Prova completa nel browser: tavolo (Godot web) + due telefoni, uno Criminale e uno Detective, nella stessa finestra
-(rete di prova "locale", senza Firebase). Uso: python3 tests/browser.py [secondi] [sherlock]
+(rete di prova "locale", senza Firebase). Uso: python3 tests/browser.py [secondi] [sherlock|due]
 Serve build/web (tools/costruisci_web.sh). Controlla anche che nella parte pubblica della stanza non ci siano segreti."""
 import os, sys, time, json, threading, http.server, functools, random, glob
 from playwright.sync_api import sync_playwright
@@ -8,6 +8,7 @@ R = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 FOTO = os.path.join(R, 'build', 'foto'); os.makedirs(FOTO, exist_ok=True)
 DURATA = int(sys.argv[1]) if len(sys.argv) > 1 else 120
 SH = 'sherlock' in sys.argv
+DUE = 'due' in sys.argv   # variante per due: ogni telefono guida una squadra intera
 class H(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a): pass
 srv = http.server.ThreadingHTTPServer(('127.0.0.1', 8794), functools.partial(H, directory=os.path.join(R, 'build', 'web')))
@@ -21,7 +22,7 @@ with sync_playwright() as pw:
     tv = ctx.new_page()
     tv.on('console', lambda m: errori.append('TV ' + m.text) if m.type == 'error' else None)
     tv.on('pageerror', lambda e: errori.append('TV ' + str(e)))
-    tv.goto(B + 'index.html?rete=locale&auto' + ('&var=sherlock' if SH else ''))
+    tv.goto(B + 'index.html?rete=locale&auto' + ('&var=sherlock' if SH else '') + ('&due' if DUE else ''))
     codice = ''
     for _ in range(90):
         tv.wait_for_timeout(1000)
@@ -40,17 +41,19 @@ with sync_playwright() as pw:
     tv.wait_for_timeout(2500)
     tv.screenshot(path=f'{FOTO}/b_menu.png'); tel[0].screenshot(path=f'{FOTO}/b_attesa.png')
     # il personaggio «su questo schermo» diventa IA: giocano solo i telefoni
-    tv.mouse.click(1280 * 1332 / 1920, 720 * ((40 + 140 + (1 if SH else 2) * 168 + 79) / 1080)); tv.wait_for_timeout(800)
-    tv.mouse.click(1280 * 1300 / 1920, 720 * ((40 + 824 + 24) / 1080)); tv.wait_for_timeout(300)   # veloce: terzo pulsante
-    tv.mouse.click(1280 * 1409 / 1920, 720 * ((40 + 824 + 24) / 1080)); tv.wait_for_timeout(300)
+    tv.mouse.click(1280 * 1332 / 1920, 720 * ((40 + 140 + (1 if SH else 2) * 159 + 79) / 1080)); tv.wait_for_timeout(800)
+    tv.mouse.click(1280 * 1300 / 1920, 720 * ((40 + 836 + 23) / 1080)); tv.wait_for_timeout(300)   # veloce: terzo pulsante
+    tv.mouse.click(1280 * 1409 / 1920, 720 * ((40 + 836 + 23) / 1080)); tv.wait_for_timeout(300)
     tv.mouse.click(1280 * 1060 / 1920, 720 * ((40 + 934) / 1080)); tv.wait_for_timeout(3000)
     tv.screenshot(path=f'{FOTO}/b_tv0.png')
     fine = time.time() + DURATA; n = 0
+    tagliati = 0
     while time.time() < fine:
         for k, p in enumerate(tel):
             try:
                 p.evaluate('document.activeElement?.blur()')
                 cand = [x for s in ('.mossa[data-i]', '.luce', '.carta.puo', '.mossa[data-sel]') for x in p.locator(s).all()]
+                if p.locator('.sotto.turno').count() and p.evaluate("(e => e.scrollHeight - e.clientHeight)(document.querySelector('.sotto.turno'))") > 4: tagliati += 1
                 if cand:
                     r = p.locator('.domanda').first.inner_text()[:22] if p.locator('.domanda').count() else ''
                     if (k, r) not in viste and len(viste) < 40:
@@ -70,4 +73,4 @@ with sync_playwright() as pw:
     if g:
         s = json.loads(g)['motore']; print('salvataggio', len(g), 'caratteri, round', s['round'], 'furti', len(s['rubati']))
     br.close()
-print('mosse dai telefoni', mosse, 'errori', len(errori)); [print('  ', e[:300]) for e in errori[:15]]
+print('Turni con pulsanti tagliati', tagliati, '- mosse dai telefoni', mosse, 'errori', len(errori)); [print('  ', e[:300]) for e in errori[:15]]

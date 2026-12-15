@@ -12,7 +12,7 @@ const MAX = 4;
 const MW = 1930, MH = 1472;
 const COL = { V: 'verde', G: 'giallo', P: 'viola' };
 const NOMEC = { V: 'Carrozza', G: 'Agente', P: 'Supporto' };
-const AZIONI = { muovi: 'Muovere', indaga: 'Indagare', combatti: 'Combattere', pianifica: 'Pianificare', pesca: 'Pescare', spesca: 'Azione Speciale', pers: 'Personaggio', ruba: 'Rubare', bomba: 'Bomba', fine: 'Fine del Turno' };
+const AZIONI = { cambia: 'Cambia personaggio', muovi: 'Muovere', indaga: 'Indagare', combatti: 'Combattere', pianifica: 'Pianificare', pesca: 'Pescare', spesca: 'Azione Speciale', pers: 'Personaggio', ruba: 'Rubare', bomba: 'Bomba', fine: 'Fine del Turno' };
 
 let rete = null, chiave = null, codice = (q.get('s') || '').toUpperCase(), nome = carica('dvc_nome'), posto = -1;
 let pub = null, seg = null, kTavolo = '', grezzo = null;
@@ -221,7 +221,9 @@ function mani() {
 }
 
 function testa() {
-  const me = seg ? seg.io[0] : pub.pers.findIndex((x) => x.s === posto);
+  // in due si guidano entrambi i personaggi: in testa c'è quello che sta giocando
+  const att = pub.due && pub.att?.[0] === 'P' ? Number(pub.att.slice(1)) : -1;
+  const me = seg ? (seg.io.includes(att) ? att : seg.io[0]) : pub.pers.findIndex((x) => x.s === posto);
   const x = pub.pers[me];
   if (!x) return '';
   const dove = x.sq === 'C' ? (x.nas ? `${nasc(x)}: ${nc(seg?.citta?.[me])}` : x.c ? `IN FUGA: ${nc(x.c)}` : '') : nc(x.c);
@@ -273,7 +275,7 @@ function disegna() {
     h += mappa();
     if (pub.vince) h += `<div class="foglio fine"><h2>${pub.vince === 'C' ? 'Vincono i Criminali!' : 'Vincono i Detective!'}</h2>${esc(pub.perche)}</div>`;
     else if (!seg) h += '<div class="attesa">In questa partita guardi: i posti sono tutti presi.</div>';
-    else h += `<div class="sotto">${avviso ? `<div class="errore">${esc(avviso)}</div>` : ''}${comandi()}</div>${mani()}`;
+    else h += `<div class="sotto ${turno() && inviato < 0 ? 'turno' : ''}">${avviso ? `<div class="errore">${esc(avviso)}</div>` : ''}${comandi()}</div>${mani()}`;
   }
   if (carta) {
     const io = (seg?.opz || []).findIndex((o) => o[0] === 'k:' + carta);

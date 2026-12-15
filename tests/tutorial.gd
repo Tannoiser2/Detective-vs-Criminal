@@ -1,8 +1,8 @@
 extends SceneTree
-## I due tutorial giocati da soli: ogni riquadro viene letto e le mosse le fa l'IA. Elenca i passi comparsi.
+## I tre tutorial giocati da soli: ogni riquadro viene letto e le mosse le fa l'IA. Elenca i passi comparsi.
 func _init() -> void:
 	var err := 0
-	for sq in ["D", "C"]:
+	for sq in (["2"] if OS.get_cmdline_user_args().has("due") else ["D", "C", "2"]):
 		var sc = load("res://scenes/main.tscn").instantiate()
 		root.add_child(sc)
 		await create_timer(0.2).timeout
@@ -19,7 +19,9 @@ func _init() -> void:
 				sc.prossimo = 0.0
 				continue
 			if sc.m.s.vince != "":
-				await create_timer(0.3).timeout
+				await create_timer(0.6).timeout
+				if not sc.tut.is_empty():
+					visti.append(sc.tut.id)
 				break
 			sc.prossimo = minf(sc.prossimo, sc._ora() + 0.02)
 			sc.mostra = {}; sc.strada = {}

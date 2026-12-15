@@ -2,8 +2,8 @@ class_name Descr
 extends RefCounted
 ## Testi delle mosse e delle decisioni, uguali per il tavolo e per i telefoni.
 
-const GRUPPI := ["muovi", "indaga", "combatti", "ruba", "bomba", "pers", "pianifica", "pesca", "spesca", "fine"]
-const NOME_GRUPPO := {"muovi": "Muovere", "indaga": "Indagare", "combatti": "Combattere", "ruba": "Rubare il Tesoro", "bomba": "Bomba", "pers": "Azione Personaggio", "pianifica": "Pianificare", "pesca": "Pescare 1 carta", "spesca": "Azione Speciale", "fine": "Fine del Turno"}
+const GRUPPI := ["muovi", "indaga", "combatti", "ruba", "bomba", "pers", "pianifica", "pesca", "spesca", "cambia", "fine"]
+const NOME_GRUPPO := {"muovi": "Muovere", "indaga": "Indagare", "combatti": "Combattere", "ruba": "Rubare il Tesoro", "bomba": "Bomba", "pers": "Azione Personaggio", "pianifica": "Pianificare", "pesca": "Pescare 1 carta", "spesca": "Azione Speciale", "cambia": "Cambia personaggio", "fine": "Fine del Turno"}
 
 static func citta(c: String) -> String:
 	return Motore.nome_citta(c)
@@ -20,6 +20,9 @@ static func elemento(m: Motore, e: String) -> String:
 		return "gli Agenti"
 	if e == "SC":
 		return "gli Scagnozzi"
+	if m.in_due():
+		var l := m.di_squadra(m.squadra(e))
+		return "%s e %s" % [m.nomep(l[0]), m.nomep(l[1])]
 	return m.nomep(int(e.substr(1)))
 
 ## gruppo di una mossa: azione (muovi, indaga...) oppure "k:<carta>" per le mosse che partono da una carta
@@ -37,6 +40,8 @@ static func testo(m: Motore, o: Dictionary) -> String:
 			return _mai(elemento(m, o.e))
 		"fine":
 			return "Fine del Turno"
+		"cambia":
+			return "Passa a " + m.nome(o.e)
 		"muovi":
 			var av := ""
 			if o.b[0] == "P" and m.squadra(o.b) == "C":
@@ -103,8 +108,10 @@ static func _testo_dec(m: Motore, o: Dictionary) -> String:
 		"muovi1", "sgattaiola":
 			return "%s va %s" % [_mai(m.nome(o.b)), a(o.c)]
 		"prendipian", "distribuisci":
-			return "%s prende %s" % [m.nomep(int(o.q)), carta(o.k)]
+			return ("Prendi %s" % carta(o.k)) if m.in_due() else "%s prende %s" % [m.nomep(int(o.q)), carta(o.k)]
 		"scambio":
+			if m.in_due():
+				return "Dai %s" % carta(o.k)
 			return "%s dà %s" % [m.nomep(int(o.q)), carta(o.k)]
 		"scambio2":
 			return "Prendi %s%s" % [carta(o.k), "" if d.pian.size() == 1 else (" (dei Criminali)" if o.pian == "C" else " (dei Detective)")]
@@ -148,8 +155,10 @@ static func domanda(m: Motore) -> String:
 			return "Chi gioca adesso il suo Turno?"
 		var e: String = m.s.attivo
 		if e[0] == "P":
-			var z := m.pezzo(e)
-			return "%s: Azioni rimaste %d" % [m.nome(e), m.max_azioni(e) - z.un]
+			var resta := m.max_azioni(e) - m.fatte(e)
+			if m.in_due():
+				return "%s: %d Azion%s in comune" % [m.nome(e), resta, "e" if resta == 1 else "i"]
+			return "%s: Azioni rimaste %d" % [m.nome(e), resta]
 		return "Turno degli %s: 2 Azioni ciascuno" % ("Agenti" if e == "AG" else "Scagnozzi")
 	var d: Dictionary = m.s.dec[0]
 	match d.k:

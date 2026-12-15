@@ -20,7 +20,7 @@ func _init() -> void:
 			c = ["moriarty"] if va == "sherlock" else c.slice(0, 2)
 			var d: Array = ["zack", "sofia", "naira", "zoltan", "eva", "irene", "sherlock", "watson", "mycroft", "lestrade"].filter(func(x): return not x in c)
 			d.shuffle()
-			m.nuova({"var": va, "crim": c, "det": d.slice(0, 2), "seme": g + int(par.get("seme", 0))})
+			m.nuova({"var": va, "due": par.has("due"), "crim": c, "det": d.slice(0, 2), "seme": g + int(par.get("seme", 0))})
 			var k := 0
 			while m.s.vince == "" and k < 5000:
 				var t := m.chi_tocca()
