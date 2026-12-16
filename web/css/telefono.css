@@ -41,6 +41,8 @@ button { font-family: 'Josefin', sans-serif; font-weight: 700; color: #e6dbc4; c
 .num { font: 700 9px 'Josefin', sans-serif; background: #046b8f; color: #fff; border-radius: 50%; width: 13px; height: 13px; text-align: center; line-height: 15px; z-index: 5; pointer-events: none; } .num.s { background: #b21c1a; }
 .cerchio { width: 5.6%; aspect-ratio: 1; border: 3px solid #dbab52; border-radius: 50%; pointer-events: none; }
 .passato { font: 700 9px 'Josefin', sans-serif; background: #14161e; color: #dbab52; border: 1px solid #dbab52; padding: 2px 3px 0; border-radius: 3px; }
+/* segni delle espansioni: la larghezza arriva dal tavolo */
+.segno { z-index: 2; pointer-events: none; } .luogo { aspect-ratio: 1; border-radius: 50%; border: 2px solid #0c0e14; color: #fff; font: 700 10px 'Josefin', sans-serif; display: flex; align-items: center; justify-content: center; padding-top: 2px; z-index: 3; pointer-events: none; min-width: 15px; } .luogo.a { background: #046b8f; } .luogo.s { background: #b21c1a; }
 .zoom { position: relative; height: 0; flex: none; z-index: 8; margin-top: -5px; }
 .zoom button { position: absolute; right: 6px; bottom: 6px; width: 42px; height: 42px; font-size: 26px; line-height: 1; border: 2px solid #0c0e14; border-radius: 8px; background: rgba(53, 63, 87, .92); padding: 6px 0 0; }
 .zoom button:first-child { right: 54px; }

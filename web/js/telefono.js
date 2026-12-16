@@ -3,16 +3,17 @@
 import { creaRete, RADICE } from './rete.js';
 import { suona, sbloccaAudio } from './suoni.js';
 import { miaChiave, cifra, apri } from './cifra.js';
-import { CITTA, AREE, RISORSE, PERS, TESORI, SPECIALI, EVENTI } from './dati.js';
+import { CITTA, AREE, RISORSE, PERS, TESORI, SPECIALI, EVENTI, DPERS, RELIQUIE, CASTELLO } from './dati.js';
 import { REGOLE } from './testi.js';
 
 const q = new URLSearchParams(location.search);
 const app = document.getElementById('app');
-const MAX = 4;
+const MAX = 6;
+CITTA.castello = CASTELLO;
 const MW = 1930, MH = 1472;
 const COL = { V: 'verde', G: 'giallo', P: 'viola' };
 const NOMEC = { V: 'Carrozza', G: 'Agente', P: 'Supporto' };
-const AZIONI = { cambia: 'Cambia personaggio', muovi: 'Muovere', indaga: 'Indagare', combatti: 'Combattere', pianifica: 'Pianificare', pesca: 'Pescare', spesca: 'Azione Speciale', pers: 'Personaggio', ruba: 'Rubare', bomba: 'Bomba', fine: 'Fine del Turno' };
+const AZIONI = { terrore: 'Terrorizzare', colpo: 'Il Colpo', piano: 'Piano', servo: 'Creare un Servo', tana: 'Creare una Tana', trova: 'Trovare', trasfusione: 'Trasfusione', indizio: 'Indizio', spostaind: 'Spostare l\'Indizio', blocco: 'Posto di Blocco', cura: 'Curare', promuovi: 'Esperto', chiama: 'Chiamare rinforzi', cambia: 'Cambia personaggio', muovi: 'Muovere', indaga: 'Indagare', combatti: 'Combattere', pianifica: 'Pianificare', pesca: 'Pescare', spesca: 'Azione Speciale', pers: 'Personaggio', ruba: 'Rubare', bomba: 'Bomba', fine: 'Fine del Turno' };
 
 let rete = null, chiave = null, codice = (q.get('s') || '').toUpperCase(), nome = carica('dvc_nome'), posto = -1;
 let pub = null, seg = null, kTavolo = '', grezzo = null;
@@ -23,6 +24,10 @@ function carica(k) { try { return localStorage.getItem(k) || ''; } catch (e) { r
 function salva(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* ok */ } }
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const nc = (c) => CITTA[c]?.n || '';
+const vamp = () => pub?.var === 'dracula';
+const EXTRA = { agente: ['Gli Agenti', '', '', 'Il Turno degli Agenti', 'Li guidi tu, con i rinforzi della Pianificazione'], scagnozzo: ['Gli Scagnozzi', '', '', 'Il Turno degli Scagnozzi', 'Li guidi tu, con i rinforzi della Pianificazione'] };
+const scheda_p = (id) => EXTRA[id] || (vamp() ? DPERS[id] : PERS[id]) || ['', '', '', '', ''];
+const lato = (sq) => (vamp() ? (sq === 'C' ? 'Dracula' : 'Cacciatore') : sq === 'C' ? 'Criminale' : 'Detective');
 const nasc = (x) => 'Nascost' + (['sofia', 'naira', 'eva', 'irene'].includes(x.id) ? 'a' : 'o');
 const PLUR = { V: 'Carrozze', G: 'Agenti', P: 'Supporti' };
 
@@ -64,7 +69,7 @@ async function entra() {
         if (seats[i]) continue;
         try { await rete.set(`${RADICE}/${codice}/seats/${i}`, dati); mio = i; } catch (e) { /* posto appena preso */ }
       }
-      if (mio < 0) throw new Error('Il tavolo è pieno (al massimo 4 telefoni).');
+      if (mio < 0) throw new Error('Il tavolo è pieno: non ci sono altri posti per i telefoni.');
     }
     posto = mio;
     try { const u = new URL(location.href); u.searchParams.set('s', codice); history.replaceState(null, '', u); } catch (e) { /* ok */ }
@@ -145,24 +150,35 @@ function mosse() {
 
 function mappa() {
   const vedi = mosse().filter((o) => o.c);
-  const p = (c, dx = 0, dy = 0) => `left:${((CITTA[c].x + dx) / MW * 100).toFixed(2)}%;top:${((CITTA[c].y + dy) / MH * 100).toFixed(2)}%`;
+  // «c» può essere anche una strada, "a|b": il punto è a metà
+  const xy = (c) => { const l = c.split('|').map((k) => CITTA[k]); return l.length > 1 ? { x: (l[0].x + l[1].x) / 2, y: (l[0].y + l[1].y) / 2 } : l[0]; };
+  const p = (c, dx = 0, dy = 0) => `left:${((xy(c).x + dx) / MW * 100).toFixed(2)}%;top:${((xy(c).y + dy) / MH * 100).toFixed(2)}%`;
   let h = `<div class="mappa" id="mappa"><div class="dentro" style="width:${zoom * 100}%"><img src="img/mappa.webp" alt="Mappa">`;
   const att = new Set(vedi.map((o) => o.c));
-  for (const c of att) h += `<button class="luce" data-c="${c}" style="${p(c)}" aria-label="${esc(nc(c))}"></button>`;
+  for (const c of att) if (CITTA[c]) h += `<button class="luce" data-c="${c}" style="${p(c)}" aria-label="${esc(nc(c))}"></button>`;
   Object.entries(pub.tok || {}).forEach(([i, l]) => l.forEach((c) => { h += `<img class="tok" src="img/p/${i % 2 ? 'q_giallo' : 'q_rosso'}.webp" style="${p(c, i % 2 ? 42 : -42, -12)}">`; }));
   (pub.avv || []).forEach((c) => { h += `<img class="tok" src="img/p/avviso.webp" style="${p(c, 42, -50)}">`; });
   (pub.tr || []).forEach((c) => { h += `<span class="passato" style="${p(c, 0, 50)}">PASSATO</span>`; });
   if (seg?.tes) seg.tes.forEach((c, j) => { h += `<span class="cerchio" style="${p(c)}"></span><img class="tes" src="img/p/${pub.tes[j].id}.webp" style="${p(c, -62, -56)}">`; });
   if (seg?.bomba) h += `<img class="tes" src="img/p/bomba.webp" style="${p(seg.bomba, -56, -50)}">`;
+  for (const [k, c, dx, dy, l, t] of seg?.seg2 || pub.seg2 || []) {
+    const st = `${p(c, dx, dy)};width:${(l / MW * 100).toFixed(2)}%`;
+    if (k.startsWith('lente') || k.startsWith('maschera')) h += `<b class="luogo ${k.startsWith('lente') ? 'a' : 's'}" style="${st}">${k.slice(-1)}</b>`;
+    else if (k === 'vuoto') h += `<b class="luogo s" style="${st}">no</b>`;
+    else h += `<img class="segno" src="img/p/${k}.webp" style="${st}" alt="">`;
+    if (t) h += `<span class="passato" style="${p(c, dx, dy + l * 0.5)}">${esc(t)}</span>`;
+  }
   const conta = {};
   const ped = (c, img, cls, n) => { conta[c] = (conta[c] || 0) + 1; h += `<img class="ped ${cls}" src="img/p/ped_${img}.webp" style="${p(c, (conta[c] - 1) * 40, 12)}">${n ? `<b class="num ${cls}" style="${p(c, (conta[c] - 1) * 40 + 20, 4)}">${n}</b>` : ''}`; };
-  pub.ag.forEach((c, i) => c && ped(c, 'agente', 'a', i + 1));
-  pub.sc.forEach((c, i) => c && ped(c, 'scagnozzo', 's', i + 1));
-  pub.pers.forEach((x, i) => { const c = x.c || seg?.citta?.[i]; if (c) ped(c, x.id, x.nas ? 'ombra' : ''); });
+  if (pub.solo) pub.ag.forEach((c, i) => { if (!c) return; conta[c] = (conta[c] || 0) + 1; h += `<b class="luogo s" style="${p(c, (conta[c] - 1) * 40, -20)};width:3%">${i + 1}</b>`; });
+  else pub.ag.forEach((c, i) => c && ped(c, pub.esp?.a[i] ? 'agente_e' : 'agente', 'a', i + 1));
+  pub.sc.forEach((c, i) => c && ped(c, vamp() ? 'servo' : pub.esp?.s[i] ? 'scagnozzo_e' : 'scagnozzo', 's', vamp() ? 0 : i + 1));
+  (pub.vamp?.br || []).forEach((c) => c && ped(c, 'brigante', 's', 0));
+  pub.pers.forEach((x, i) => { const c = x.c || seg?.citta?.[i]; if (c && CITTA[c]) ped(c, x.id, x.nas ? 'ombra' : ''); });
   return h + `</div></div><div class="zoom"><button data-z="-1">-</button><button data-z="1">+</button></div>`;
 }
 
-const imgCarta = (k) => `img/c/${COL[RISORSE[k]]}.webp`;
+const imgCarta = (k) => `img/c/${vamp() ? { V: 'dr_verde', G: 'dr_rosso', P: 'dr_viola' }[RISORSE[k]] : COL[RISORSE[k]]}.webp`;
 function cartaRis(k, extra = '', dati = '') {
   return `<button class="carta ${extra}" ${dati} style="background-image:url(${imgCarta(k)})"><span>${esc(nc(k))}</span></button>`;
 }
@@ -184,7 +200,7 @@ function comandi() {
     return h;
   }
   const u = unitaPres();
-  if (u.length) h += `<div class="linguette">${u.map((b) => `<button class="${b === unita ? 'su' : ''}" data-u="${b}">${b[0] === 'A' ? 'Agente' : 'Scagnozzo'} ${Number(b.slice(1)) + 1}</button>`).join('')}</div>`;
+  if (u.length) h += `<div class="linguette">${u.map((b) => `<button class="${b === unita ? 'su' : ''}" data-u="${b}">${{ A: 'Agente', S: vamp() ? 'Servo' : 'Scagnozzo', B: 'Brigante' }[b[0]]} ${Number(b.slice(1)) + 1}</button>`).join('')}</div>`;
   if (sel) {
     h += `<div class="elenco">${l.map((o) => bott(o)).join('')}</div><button class="mossa grigia" data-sel="">Annulla</button>`;
     return h;
@@ -209,14 +225,15 @@ function mani() {
   const sq = pub.pers[seg.io[0]].sq;
   const prendi = new Set((seg.opz || []).filter((o) => o[0].startsWith('p:')).map((o) => o[0].slice(2)));
   let h = '<div class="mano">';
-  for (const i of seg.io) for (const k of seg.mani[i]) h += cartaRis(k, (puo.has(k) || dec.has(k) ? 'puo ' : '') + (sel === 'k:' + k ? 'su' : ''), `data-k="${k}"`);
+  for (const i of seg.io) for (const k of seg.mani[i] || []) h += cartaRis(k, (puo.has(k) || dec.has(k) ? 'puo ' : '') + (sel === 'k:' + k ? 'su' : ''), `data-k="${k}"`);
+  for (const i of seg.io) for (let k = 0; k < (pub.pers[i].fer || 0); k++) h += '<span class="carta" style="background-image:url(img/c/ferita.webp)"></span>';
   (seg.spec || []).forEach((k) => { h += `<button class="carta spec" data-sp="${k}" style="background-image:url(img/c/${k}.webp)"></button>`; });
   h += '</div>';
   const com = Object.keys(seg.mani).filter((i) => !seg.io.includes(Number(i)));
   const pian = pub.pian[sq];
   h += '<div class="piccole">';
   h += `<div><i>Pianificazione</i>${pian.map((k) => cartaRis(k, 'mini ' + (prendi.has(k) || dec.has(k) ? 'puo' : ''), `data-p="${k}"`)).join('') || '<em>vuota</em>'}</div>`;
-  for (const i of com) h += `<div><i>${esc(PERS[pub.pers[i].id][0].split(' ')[0])}</i>${seg.mani[i].map((k) => cartaRis(k, 'mini ' + (dec.has(k) ? 'puo' : ''), `data-k="${k}"`)).join('') || '<em>nessuna</em>'}</div>`;
+  for (const i of com) h += `<div><i>${esc(scheda_p(pub.pers[i].id)[0].replace(/^(Dr\.|Van|Sir) /, '').split(' ')[0])}</i>${seg.mani[i].map((k) => cartaRis(k, 'mini ' + (dec.has(k) ? 'puo' : ''), `data-k="${k}"`)).join('') || '<em>nessuna</em>'}</div>`;
   return h + '</div>';
 }
 
@@ -227,18 +244,25 @@ function testa() {
   const x = pub.pers[me];
   if (!x) return '';
   const dove = x.sq === 'C' ? (x.nas ? `${nasc(x)}: ${nc(seg?.citta?.[me])}` : x.c ? `IN FUGA: ${nc(x.c)}` : '') : nc(x.c);
-  const obi = pub.var === 'sherlock' ? `Aree ${pub.tens.length}/3` : `Tesori ${pub.rub.length}/${pub.meta}`;
-  return `<div class="testa ${x.sq}"><img src="img/p/${x.id}.webp" alt=""><div><b>${esc(PERS[x.id][0])}</b><span>${esc(dove)}</span></div>
+  if (vamp()) {
+    const v = pub.vamp;
+    return `<div class="testa ${x.sq}"><img src="img/p/${x.id}.webp" alt=""><div><b>${esc(scheda_p(x.id)[0])}</b><span>${esc(dove)}${x.morsi ? ` - Morsi ${x.morsi}` : ''}</span></div><div class="conti"><span>${v.mom === 'N' ? 'Notte' : 'Giorno'}, Eventi ${v.ev}</span><span>Oscurità ${v.osc}/12</span><span>Servi ${v.servi}/3, Tane ${v.tane}/3</span></div></div>`;
+  }
+  const obi = pub.seg2 && pub.righe?.[0]?.startsWith('Il Colpo') ? 'Il Colpo' : pub.var === 'sherlock' ? `Aree ${pub.tens.length}/3` : `Tesori ${pub.rub.length}/${pub.meta}`;
+  return `<div class="testa ${x.sq}"><img src="img/p/${x.id}.webp" alt=""><div><b>${esc(scheda_p(x.id)[0])}</b><span>${esc(dove)}</span></div>
   <div class="conti"><span>Pericolo ${pub.per % 4}/4</span><span>${pub.var === 'sherlock' ? 'Giri' : 'Manette'} ${Math.floor(pub.per / 4)}/${pub.meta}</span><span>${obi}</span></div></div>`;
 }
 
 function squadre() {
   let h = '<div class="scorre">';
+  const rr = seg?.righe || pub.righe || [];
+  if (rr.length) h += `<div class="foglio">${rr.map((t) => `<p>${esc(t)}</p>`).join('')}</div>`;
   pub.pers.forEach((x, i) => {
+    if (EXTRA[x.id]) { h += `<div class="riga ${x.sq}"><img src="img/p/${x.id}.webp" alt=""><div><b>${EXTRA[x.id][0]}</b> <i>${x.tipo === 'ia' ? 'IA' : esc(x.nome)}</i></div></div>`; return; }
     const c = x.c || seg?.citta?.[i];
-    h += `<div class="riga ${x.sq}"><img src="img/p/${x.id}.webp" alt=""><div><b>${esc(PERS[x.id][0])}</b> <i>${x.tipo === 'ia' ? 'IA' : esc(x.nome)}</i><br>${x.nas ? nasc(x) : x.sq === 'C' && x.c ? 'In Fuga' : ''} ${esc(nc(c))} - ${x.n} cart${x.n === 1 ? 'a' : 'e'}<br><small>${esc(PERS[x.id][3])}: ${esc(PERS[x.id][4])}</small></div></div>`;
+    h += `<div class="riga ${x.sq}"><img src="img/p/${x.id}.webp" alt=""><div><b>${esc(scheda_p(x.id)[0])}</b> <i>${x.tipo === 'ia' ? 'IA' : esc(x.nome)}</i><br>${x.nas ? nasc(x) : x.sq === 'C' && x.c ? 'In Fuga' : ''} ${esc(nc(c))} - ${x.n} cart${x.n === 1 ? 'a' : 'e'}${x.fer ? `, Ferite ${x.fer}` : ''}${x.morsi ? `, Morsi ${x.morsi}` : ''}${x.mom ? (x.mom === 'N' ? ', Notte' : ', Giorno') : ''}<br><small>${esc(scheda_p(x.id)[3])}: ${esc(scheda_p(x.id)[4])}</small></div></div>`;
   });
-  if (seg?.tac) for (const [i, t] of Object.entries(seg.tac)) h += `<div class="foglio"><b>Taccuino di ${esc(PERS[pub.pers[i].id][0])}</b><br>${t.map((c) => esc(nc(c))).join(', ')}</div>`;
+  if (seg?.tac) for (const [i, t] of Object.entries(seg.tac)) h += `<div class="foglio"><b>Taccuino di ${esc(scheda_p(pub.pers[i].id)[0])}</b><br>${t.map((c) => esc(nc(c))).join(', ')}</div>`;
   if (pub.tes?.length) h += `<div class="foglio"><b>Tesori in gioco</b>${pub.tes.map((t, j) => `<br>${esc(TESORI[t.id][0])}: ${Object.entries(TESORI[t.id][1]).map(([k, n]) => `${n} ${k === 'X' ? 'carte qualsiasi' : n > 1 ? PLUR[k] : NOMEC[k]}`).join(' e ')}, Lucchetti ${t.l}${seg?.tes ? `, <b>${esc(nc(seg.tes[j]))}</b>` : ''}`).join('')}</div>`;
   if (pub.var === 'sherlock') h += `<div class="foglio"><b>Bomba:</b> ${pub.bomba ? 'piazzata' : 'nessuna'}${seg?.bomba ? ' a ' + esc(nc(seg.bomba)) : ''}. Lucchetti ${pub.luc}.<br>Aree in Tensione: ${pub.tens.map((a) => esc(AREE[a])).join(', ') || 'nessuna'}.</div>`;
   if (pub.evento) h += `<div class="foglio"><b>Evento: ${esc(EVENTI[pub.evento][0])}</b><br>${esc(EVENTI[pub.evento][1])}</div>`;
@@ -248,7 +272,7 @@ function squadre() {
 
 function regole() {
   const p = REGOLE[pagina];
-  let h = `<div class="pagine"><button data-pg="-1" ${pagina ? '' : 'disabled'}>Indietro</button><b>${pagina + 1} di ${REGOLE.length}</b><button data-pg="1" ${pagina < REGOLE.length - 1 ? '' : 'disabled'}>Avanti</button></div><div class="scorre"><div class="foglio"><h2>${esc(p.t)}</h2>`;
+  let h = `<div class="schede">${[['base', 'Base'], ['sherlock', 'Sherlock'], ['rf', 'Rain & Fog'], ['dracula', 'Dracula']].map(([k, t]) => `<button data-cap="${k}" class="${p.s === k ? 'su' : ''}">${t.replace('&', '&amp;')}</button>`).join('')}</div><div class="pagine"><button data-pg="-1" ${pagina ? '' : 'disabled'}>Indietro</button><b>${pagina + 1} di ${REGOLE.length}</b><button data-pg="1" ${pagina < REGOLE.length - 1 ? '' : 'disabled'}>Avanti</button></div><div class="scorre"><div class="foglio"><h2>${esc(p.t)}</h2>`;
   if (p.carte) h += `<p>${esc(p.x || '')}</p><div class="galleria">${p.carte.map((k) => `<img src="img/c/${k}.webp" data-sp="${k}" alt="">`).join('')}</div>`;
   else h += (Array.isArray(p.x) ? p.x : [p.x]).map((t) => `<div class="testo">${esc(t)}</div>`).join('');
   return h + '</div></div>';
@@ -258,7 +282,7 @@ function attesa() {
   let h = `<div class="ingresso"><img class="cop" src="img/copertina.webp" alt=""><div class="foglio"><b>${esc(nome)}</b>, sei al tavolo <b>${esc(codice)}</b>.<br>Scegli chi sarai, poi aspetta che la partita cominci sulla TV.</div>`;
   (pub?.ruoli || []).forEach((r, i) => {
     const mio = r.s === posto;
-    h += `<button class="riga ${r.sq} ${mio ? 'mio' : ''}" data-r="${i}" ${r.tipo === 'ia' ? '' : 'disabled'}><img src="img/p/${r.id}.webp" alt=""><div><b>${esc(PERS[r.id][0])}</b><br>${r.sq === 'C' ? 'Criminale' : 'Detective'} - ${mio ? 'sei tu' : r.tipo === 'ia' ? 'libero, tocca per sceglierlo' : esc(r.nome)}</div></button>`;
+    h += `<button class="riga ${r.sq} ${mio ? 'mio' : ''}" data-r="${i}" ${r.tipo === 'ia' ? '' : 'disabled'}><img src="img/p/${r.id}.webp" alt=""><div><b>${esc(scheda_p(r.id)[0])}</b><br>${lato(r.sq)} - ${mio ? 'sei tu' : r.tipo === 'ia' ? 'libero, tocca per sceglierlo' : esc(r.nome)}</div></button>`;
   });
   return h + '<button class="bottone grigio largo" id="lascia">Lascia il tavolo</button></div>';
 }
@@ -273,7 +297,7 @@ function disegna() {
   else if (scheda === 'regole') h += regole();
   else {
     h += mappa();
-    if (pub.vince) h += `<div class="foglio fine"><h2>${pub.vince === 'C' ? 'Vincono i Criminali!' : 'Vincono i Detective!'}</h2>${esc(pub.perche)}</div>`;
+    if (pub.vince) h += `<div class="foglio fine"><h2>${vamp() ? (pub.vince === 'C' ? 'Dracula vince!' : 'Vincono i Cacciatori!') : pub.vince === 'C' ? 'Vincono i Criminali!' : pub.solo ? 'Vincono gli Agenti!' : 'Vincono i Detective!'}</h2>${esc(pub.perche)}</div>`;
     else if (!seg) h += '<div class="attesa">In questa partita guardi: i posti sono tutti presi.</div>';
     else h += `<div class="sotto ${turno() && inviato < 0 ? 'turno' : ''}">${avviso ? `<div class="errore">${esc(avviso)}</div>` : ''}${comandi()}</div>${mani()}`;
   }
@@ -336,6 +360,7 @@ function collega() {
   });
   su('[data-sp]', (d) => { carta = d.sp; disegna(); });
   su('[data-pg]', (d) => { pagina += Number(d.pg); disegna(); });
+  su('[data-cap]', (d) => { pagina = REGOLE.findIndex((x) => x.s === d.cap); disegna(); });
   su('[data-z]', (d) => {
     const m = document.getElementById('mappa'), z0 = zoom;
     zoom = Math.min(4, Math.max(1, zoom + Number(d.z) * 0.75));

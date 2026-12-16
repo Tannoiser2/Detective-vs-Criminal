@@ -15,8 +15,10 @@ const GRIGIO := Color(0.42, 0.43, 0.48)
 const COL_SEG := [Color(0.78, 0.07, 0.12), Color(0.87, 0.69, 0.22)]
 const MW := 1930.0
 const MH := 1472.0
-const TUTTI := ["zack", "sofia", "naira", "zoltan", "eva", "dimitriy", "sherlock", "watson", "mycroft", "lestrade", "irene", "moriarty"]
-const PASSO_RUOLI := 159.0          # altezza di ogni riga nella preparazione
+const TUTTI := ["zack", "sofia", "naira", "zoltan", "eva", "dimitriy", "sherlock", "watson", "mycroft", "lestrade", "irene", "moriarty", "helsing", "seward", "mina", "harker", "holmwood", "quincey", "dracula"]
+const CACCIATORI := ["helsing", "harker", "mina", "seward", "quincey", "holmwood"]
+const GRUPPI_PED := {"AG": "A", "SC": "S", "BR": "B"}
+const NOMI_PED := {"AG": "Agente", "SC": "Scagnozzo", "BR": "Brigante"}
 const LIVELLI := ["facile", "normale", "esperto"]
 
 var rete: Rete
@@ -37,6 +39,9 @@ var _t := {}
 var variante := "base"
 var tesori := 3
 var due := false                  # variante per due: Azioni e mano di carte in comune
+var rf := {"esp": false, "sei": false, "fer": false, "ind": false, "colpo": "", "solo": 0}   # moduli di Rain & Fog
+var castello := false             # Darkness of Dracula: elementi facoltativi
+var ospedali := false
 var ruoli: Array = []              # {sq, id, tipo: ia|schermo|tel, posto, nome, liv}
 var posti := {}                    # telefoni collegati: posto -> {uid, nome}
 var codice := ""
@@ -84,7 +89,9 @@ var pizzico_c := Vector2.ZERO
 var multi := false
 
 # tutorial
-var tutorial := ""                 # "" | D | C | 2 (la variante per due)
+var tutorial := ""                 # "" | D | C | 2 (in due) | R (Rain & Fog) | S (solitario) | V (Cacciatori) | W (Dracula)
+const TUT_C := ["C", "S", "W"]      # quelli in cui si guidano i Criminali
+const TUT_CHI := {"C": "zoltan", "S": "zoltan", "V": "helsing", "W": "dracula"}
 var tut := {}
 var tut_visti := {}
 
@@ -111,6 +118,17 @@ func _ready() -> void:
 	var p := rete.parametri()
 	if p.has("var"):
 		_cambia_variante(str(p["var"]))
+	for k in ["esp", "sei", "fer", "ind"]:
+		if p.has(k):
+			rf[k] = true
+	if p.has("colpo"):
+		rf.colpo = str(p.colpo)
+	if p.has("solo"):
+		rf.solo = int(p.solo)
+	castello = p.has("castello")
+	ospedali = p.has("ospedali")
+	if p.has("sei") or p.has("solo"):
+		_cambia_moduli()
 	if p.has("due"):
 		_cambia_due(true)
 	if p.has("prova"):
@@ -161,20 +179,27 @@ func _avanza_prova(n: int) -> void:
 
 # ------------------------------------------------------------------ preparazione del tavolo
 func _ruoli_base(mia: String) -> void:
-	var c := ["naira", "zoltan"] if variante == "base" else ["moriarty"]
-	var d := ["zack", "sofia"] if variante == "base" else ["sherlock", "watson"]
+	var c: Array = {"base": ["naira", "zoltan"], "sherlock": ["moriarty"], "dracula": ["dracula"]}[variante]
+	var d: Array = {"base": ["zack", "sofia"], "sherlock": ["sherlock", "watson"], "dracula": ["helsing", "harker", "mina", "seward"]}[variante]
+	var solo: bool = variante == "base" and rf.solo > 0
+	if solo:
+		d = []
+		mia = "C"
 	var vecchi := ruoli
 	ruoli = []
 	for id in c:
 		ruoli.append({"sq": "C", "id": id, "tipo": "ia", "posto": -1, "nome": "", "liv": "normale"})
 	for id in d:
-		ruoli.append({"sq": "D", "id": id, "tipo": "ia", "posto": -1, "nome": "", "liv": "normale"})
+		ruoli.append({"sq": "D", "id": id, "tipo": "ia", "posto": -1, "nome": "", "liv": "normale", "mom": "N" if d.find(id) < 2 else "G"})
+	if variante == "base" and rf.sei:
+		ruoli.append({"sq": "D", "id": "agente", "tipo": "ia", "posto": -1, "nome": "", "liv": "normale"})
+		ruoli.append({"sq": "C", "id": "scagnozzo", "tipo": "ia", "posto": -1, "nome": "", "liv": "normale"})
 	var primo := true
 	for r in ruoli:
 		if r.sq == mia and primo:
 			r.tipo = "schermo"
 			r.nome = "Giocatore"
-			primo = false
+			primo = solo
 	_accoppia()
 	# i telefoni già entrati restano seduti
 	for r in vecchi:
@@ -212,6 +237,29 @@ func _cambia_due(si: bool) -> void:
 			_siedi(int(q))   # chi ha perso il posto ne prende un altro, se c'è
 	_pubblica()
 
+## cambiano i posti a tavola: quinto e sesto giocatore, oppure solo i due Criminali del solitario
+func _cambia_moduli() -> void:
+	if rf.solo > 0 or rf.sei:
+		due = false
+	var mia := "D"
+	for r in ruoli:
+		if r.tipo == "schermo":
+			mia = r.sq
+	_ruoli_base(mia)
+	_pubblica()
+
+func _usa_rf() -> bool:
+	return variante == "base" and (rf.esp or rf.sei or rf.fer or rf.ind or rf.colpo != "" or rf.solo > 0)
+
+## Giorno o Notte: due Cacciatori per parte, quindi si scambia con un altro
+func _cambia_momento(i: int) -> void:
+	var nuovo: String = "G" if ruoli[i].mom == "N" else "N"
+	for r in ruoli:
+		if r.sq == "D" and r.mom == nuovo:
+			r.mom = ruoli[i].mom
+			break
+	ruoli[i].mom = nuovo
+
 func _cambia_variante(v: String) -> void:
 	if v == variante:
 		return
@@ -240,6 +288,14 @@ func _siedi(posto: int) -> void:
 				r.posto = posto
 				r.nome = posti[posto].nome
 				_accoppia(ruoli.find(r))
+				return
+	# nel cooperativo i due Criminali sono già su questo schermo: il telefono ne prende uno
+	if rf.solo > 0 and variante == "base":
+		for r in [ruoli[1], ruoli[0]]:
+			if r.tipo == "schermo":
+				r.tipo = "tel"
+				r.posto = posto
+				r.nome = posti[posto].nome
 				return
 
 func _cambia_controllo(i: int) -> void:
@@ -277,15 +333,18 @@ func _cambia_personaggio(i: int, id: String) -> void:
 	_pubblica()
 
 func _inizia(seme := 0) -> void:
-	var cfg := {"var": variante, "tesori": tesori, "due": due, "crim": [], "det": []}
+	var cfg := {"var": variante, "tesori": tesori, "due": due, "rf": rf.duplicate(), "castello": castello, "ospedali": ospedali, "notte": [], "crim": [], "det": []}
 	if seme != 0:
 		cfg["seme"] = seme
 		rng.seed = seme
 	ctrl = []
 	for r in ruoli:
-		(cfg.crim if r.sq == "C" else cfg.det).append(r.id)
+		if not r.id in ["agente", "scagnozzo"]:
+			(cfg.crim if r.sq == "C" else cfg.det).append(r.id)
+		if r.get("mom", "") == "N":
+			cfg.notte.append(r.id)
 		ctrl.append({"tipo": r.tipo, "posto": int(r.posto), "nome": r.nome, "liv": r.liv})
-	m = Motore.new()
+	m = Vampiro.new() if variante == "dracula" else Motore.new()
 	m.nuova(cfg)
 	_entra()
 
@@ -316,10 +375,12 @@ func _sistema_pedine() -> void:
 		pos[b] = _citta_pos(m.pezzo(b).c)
 
 func _inizia_tutorial(sq: String) -> void:
-	# sq: D, C oppure "2" (la variante per due, da Detective)
-	variante = "base"
+	variante = "dracula" if sq in ["V", "W"] else "base"
 	tesori = 3
-	var mia := "C" if sq == "C" else "D"
+	castello = false
+	ospedali = false
+	rf = {"esp": sq == "R", "sei": false, "fer": sq == "R", "ind": sq == "R", "colpo": "corona" if sq == "R" else "", "solo": 6 if sq == "S" else 0}
+	var mia := "C" if sq in TUT_C else "D"
 	due = false
 	_ruoli_base(mia)
 	if sq == "2":
@@ -336,13 +397,12 @@ func _inizia_tutorial(sq: String) -> void:
 		r.liv = "facile" if r.sq != mia else "normale"
 	if sq == "2":
 		_accoppia()
-	_inizia({"D": 1905, "C": 1911}.get(sq, 1907))
+	_inizia({"D": 1905, "C": 1911, "V": 1897, "W": 1898, "R": 1913, "S": 1914}.get(sq, 1907))
 
 func _riprendi() -> void:
 	if salvata == null:
 		return
-	m = Motore.new()
-	m.carica(salvata.motore)
+	m = Motore.per(salvata.motore)
 	ctrl = Motore._interi(salvata.ctrl)
 	for c in ctrl:
 		if c.tipo == "tel" and not posti.has(int(c.posto)):
@@ -424,12 +484,12 @@ func _posto_in_partita(i: int) -> void:
 		if int(c.posto) == i:
 			c.nome = posti[i].nome
 			return
-	for p in ctrl.size():
-		if ctrl[p].tipo == "ia":
+	for p in ([1, 0] if m.solo() else range(ctrl.size())):
+		if ctrl[p].tipo == "ia" or (m.solo() and ctrl[p].tipo == "schermo"):
 			ctrl[p].tipo = "tel"
 			ctrl[p].posto = i
 			ctrl[p].nome = posti[i].nome
-			m._scrivi("%s guida ora %s." % [posti[i].nome, m.nomep(p)])
+			m._scrivi("%s guida ora %s." % [posti[i].nome, _nome_di(p)])
 			if m.in_due():
 				ctrl[m.compagno(p)] = ctrl[p].duplicate()
 			return
@@ -486,8 +546,20 @@ func _pubblica() -> void:
 	for i in s.pers.size():
 		var q: Dictionary = s.pers[i]
 		pub.pers.append({"id": q.id, "sq": q.sq, "nome": ctrl[i].nome, "s": ctrl[i].posto, "tipo": ctrl[i].tipo, "nas": q.nas, "c": "" if q.nas and s.vince == "" else q.c, "n": q.mano.size()})
+	for i in range(s.pers.size(), ctrl.size()):
+		pub.pers.append({"id": _id_di(i), "sq": _sq_di(i), "nome": ctrl[i].nome, "s": ctrl[i].posto, "tipo": ctrl[i].tipo, "nas": false, "c": "", "n": 0})
+	for i in s.pers.size():
+		pub.pers[i]["fer"] = m.ferite(i)
+		pub.pers[i]["morsi"] = s.pers[i].get("morsi", 0)
+		pub.pers[i]["mom"] = s.pers[i].get("mom", "")
 	for i in m.nascosti():
 		pub.tok[str(i)] = m.segnalini(i)
+	pub["esp"] = {"a": s.ag.map(func(a): return a.get("esp", false)), "s": s.sc.map(func(a): return a.get("esp", false))}
+	pub["solo"] = m.solo()
+	pub["seg2"] = _segni_mappa(false)
+	pub["righe"] = _riepilogo(false)
+	if m.vampiro():
+		pub["vamp"] = {"br": s.br.map(func(a): return a.c), "mom": s.mom, "osc": s.osc, "ev": s.ev.size(), "tane": s.tane.size(), "servi": m.in_gioco("S").size()}
 	var chi := _chi()
 	pub["chi"] = chi.umani if not chi.ia else []
 	pub["tocca"] = _chi_testo()
@@ -500,7 +572,7 @@ func _pubblica() -> void:
 		if seg.has(po):
 			seg[po].io.append(i)
 			continue
-		var sq: String = s.pers[i].sq
+		var sq: String = _sq_di(i)
 		var d := {"io": [i], "mani": {}, "spec": s.spec[sq].h, "dom": "", "opz": []}
 		for p in m.di_squadra(sq):
 			d.mani[str(p)] = s.pers[p].mano if p in m.mani(sq) else []
@@ -512,6 +584,8 @@ func _pubblica() -> void:
 				d.tac[str(p)] = s.pers[p].tac.slice(-12)
 			d["tes"] = s.tes.map(func(t): return t.c)
 			d["bomba"] = s.bomba
+			d["seg2"] = _segni_mappa(true)
+			d["righe"] = _riepilogo(true)
 		seg[po] = d
 	if not chi.ia:
 		for po in seg:
@@ -527,18 +601,34 @@ func _pubblica() -> void:
 	rete.fase("fine" if s.vince != "" else "gioco")
 
 # ------------------------------------------------------------------ chi tocca
+## in 6 giocatori «ctrl» ha due voci in più dopo i personaggi: chi guida gli Agenti e chi guida gli Scagnozzi
+func _sq_di(i: int) -> String:
+	var n: int = m.s.pers.size()
+	return m.s.pers[i].sq if i < n else ("D" if i == n else "C")
+
+func _id_di(i: int) -> String:
+	var n: int = m.s.pers.size()
+	return m.s.pers[i].id if i < n else ("agente" if i == n else "scagnozzo")
+
+func _nome_di(i: int) -> String:
+	return m.nomep(i) if i < m.s.pers.size() else ("gli Agenti" if _sq_di(i) == "D" else "gli Scagnozzi")
+
 func _umani(sq: String) -> Array:
-	return m.di_squadra(sq).filter(func(p): return ctrl[p].tipo != "ia")
+	return range(ctrl.size()).filter(func(p): return _sq_di(p) == sq and ctrl[p].tipo != "ia")
 
 ## {ia: bool, liv, umani: [personaggi che possono scegliere]}
 func _chi() -> Dictionary:
 	var t := m.chi_tocca()
 	if t.sq == "":
 		return {"ia": false, "umani": []}
+	if t.p == -2:
+		t.p = m.s.pers.size() + (0 if t.sq == "D" else 1)
 	if t.p >= 0:
 		if ctrl[t.p].tipo == "ia":
 			return {"ia": true, "liv": ctrl[t.p].liv, "umani": []}
 		return {"ia": false, "umani": [t.p]}
+	if m.solo() and t.sq == "D":
+		return {"ia": true, "liv": "normale", "umani": []}
 	var u := _umani(t.sq)
 	var liv: String = ctrl[m.di_squadra(t.sq)[0]].liv
 	if u.is_empty():
@@ -555,13 +645,20 @@ func _chi_testo() -> String:
 		return "Fine della partita"
 	var t := m.chi_tocca()
 	var c := _chi()
-	var sq := "Moriarty" if m.sherlock() and t.sq == "C" else ("i Criminali" if t.sq == "C" else "i Detective")
+	var sq := _squadra_txt(t.sq)
+	if m.solo() and t.sq == "D":
+		return "Giocano gli Agenti"
 	if t.p >= 0:
 		var n := m.nomep(t.p)
 		return "Tocca a %s%s" % [n, " (IA)" if c.ia else " (%s)" % ctrl[t.p].nome]
-	if m.s.attivo in ["AG", "SC"] and m.s.dec.is_empty():
-		return "Toccano gli Agenti" if m.s.attivo == "AG" else "Toccano gli Scagnozzi"
-	return ("Scelgono " if sq != "Moriarty" else "Sceglie ") + sq
+	if m.s.attivo in GRUPPI_PED and m.s.dec.is_empty():
+		return "Toccano " + Descr.elemento(m, m.s.attivo)
+	return ("Sceglie " if sq in ["Moriarty", "Dracula"] else "Scelgono ") + sq
+
+func _squadra_txt(sq: String) -> String:
+	if m.vampiro():
+		return "Dracula" if sq == "C" else "i Cacciatori"
+	return "Moriarty" if m.sherlock() and sq == "C" else ("i Criminali" if sq == "C" else "i Detective")
 
 ## si possono mostrare su questo schermo i segreti di una squadra?
 func _vede(sq: String) -> bool:
@@ -594,7 +691,7 @@ func _fai(o: Dictionary, zitto := false) -> void:
 	resta_fuga = false
 	if m.chi_tocca().sq != sq0:
 		sipario = ""
-	if m.s.attivo != "AG" and m.s.attivo != "SC":
+	if not m.s.attivo in GRUPPI_PED:
 		sel_b = ""
 	for e in m.eventi:
 		film.append(e)
@@ -614,7 +711,15 @@ func _dopo() -> void:
 		rete.suono("tocca")
 
 func _citta_pos(c: String) -> Vector2:
-	return Vector2(Dati.CITTA[c].x, Dati.CITTA[c].y)
+	if "|" in c:   # a metà strada fra due Città
+		return (_citta_pos(c.get_slice("|", 0)) + _citta_pos(c.get_slice("|", 1))) / 2.0
+	if not Motore.CITTA.has(c):
+		return Vector2(150, 900)   # in mare
+	return Vector2(Motore.CITTA[c].x, Motore.CITTA[c].y)
+
+func _lampo(c: String, t: String, col := ORO, ritardo := 0.0) -> void:
+	if c != "":
+		lampi.append({"c": c, "t": t, "t0": _ora() + ritardo, "col": col})
 
 func _mostra_eventi() -> float:
 	var att := 0.0
@@ -643,7 +748,7 @@ func _mostra_eventi() -> float:
 				lampi.append({"c": e.c, "t": "", "t0": _ora(), "col": ORO})
 				rete.suono("entra")
 			"eliminato":
-				lampi.append({"c": e.c, "t": "Eliminato", "t0": _ora(), "col": ROSSO})
+				_lampo(e.c, "Eliminato", ROSSO)
 				rete.suono("colpo")
 				att = maxf(att, 1.2 * v)
 			"scoperto":
@@ -663,9 +768,65 @@ func _mostra_eventi() -> float:
 				rete.suono("traccia")
 				att = maxf(att, 1.8 * v)
 			"dado":
-				mostra = {"k": "dado", "f": e.f, "t0": _ora(), "d": 1.7 * v, "b": e.b, "contro": e.contro}
-				rete.suono("dado")
+				if e.get("auto", false):
+					_lampo(e.c, "Colpito", ROSSO)
+					rete.suono("colpo")
+				else:
+					mostra = {"k": "dado", "f": e.f, "t0": _ora(), "d": 1.7 * v, "b": e.b, "contro": e.contro, "ok": e.get("ok", false)}
+					rete.suono("dado")
 				att = maxf(att, 2.0 * v)
+			"ferita", "morso":
+				_lampo(e.c, "Ferito" if e.t == "ferita" else "Morso!", ROSSO, 0.3)
+				att = maxf(att, 1.6 * v)
+			"cura":
+				_lampo(e.c, "Curato", Color(0.5, 0.9, 0.5))
+			"indizio":
+				_lampo(e.c, {"nuovo": "Un Indizio", "mosso": "", "preso": "Indizio trovato!"}[e.e], Color(0.3, 0.65, 1.0))
+				rete.suono("traccia")
+				att = maxf(att, 1.6 * v)
+			"piano":
+				_lampo(e.c, "Piano preparato" if e.sq == "C" else "Informazioni trovate", ROSSO if e.sq == "C" else Color(0.3, 0.65, 1.0))
+				rete.suono("furto")
+				att = maxf(att, 2.2 * v)
+			"regina", "treno":
+				_lampo(e.c, "La Regina" if e.t == "regina" else "Orient Express")
+				rete.suono("passo")
+				att = maxf(att, 1.5 * v)
+			"guardia", "blocco", "esperto":
+				_lampo(e.c, {"guardia": "Guardia", "blocco": "Posto di Blocco", "esperto": "Esperto"}[e.t])
+				rete.suono("entra")
+				att = maxf(att, 1.1 * v)
+			"aree":
+				_messaggio("Carte Area: " + m._lista(e.l.map(func(a): return Dati.AREE[a].trim_prefix("Area "))))
+				att = maxf(att, 1.6 * v)
+			"momento":
+				_messaggio("Cala la Notte" if e.m == "N" else "Sorge il Giorno")
+				rete.suono("turno")
+				att = maxf(att, 1.6 * v)
+			"oscurita":
+				_messaggio("L'Oscurità avanza: %d su 12" % e.n)
+				rete.suono("manette")
+				att = maxf(att, 1.6 * v)
+			"scartaev":
+				_messaggio("Si scarta%s: ne restano %d" % [" 1 Evento" if e.n == 1 else "no %d Eventi" % e.n, m.s.ev.size()])
+				att = maxf(att, 1.8 * v)
+			"terrore":
+				_lampo(e.c, "Terrore", ROSSO)
+				rete.suono("colpo")
+				att = maxf(att, 1.4 * v)
+			"reliquia", "trovata", "tana", "distrutta", "sacro":
+				_lampo(e.c, {"reliquia": "Perduta" if e.get("via", false) else "Una Reliquia", "trovata": "Reliquia trovata", "tana": "Una Tana", "distrutta": "Tana distrutta", "sacro": "Luogo sacro"}[e.t], ROSSO if e.t == "tana" else ORO)
+				rete.suono("entra" if e.t != "distrutta" else "colpo")
+				att = maxf(att, 1.4 * v)
+			"prepara":
+				_messaggio("Dracula prepara un Servo in segreto")
+				rete.suono("segreto")
+				att = maxf(att, 1.6 * v)
+			"mare":
+				pos.erase("P0")
+				strada.erase("P0")
+				_messaggio("Dracula ha preso il mare")
+				att = maxf(att, 1.8 * v)
 			"evento":
 				mostra = {"k": "evento", "c": e.k, "t0": _ora(), "d": 3.4 * v}
 				rete.suono("evento")
@@ -690,12 +851,12 @@ func _mostra_eventi() -> float:
 				lampi.append({"c": e.c, "t": "Bomba disinnescata!", "t0": _ora() + 0.3, "col": Color(0.5, 0.9, 0.5)})
 				att = maxf(att, 2.2 * v)
 			"manette":
-				_messaggio("Un giro completo del Pericolo: i Detective guadagnano %s!" % ("un Prigioniero" if m.sherlock() else "le Manette"))
+				_messaggio("Un giro completo del Pericolo: %s!" % ("i Detective guadagnano un Prigioniero" if m.sherlock() else ("le manette si stringono" if m.solo() else "i Detective guadagnano le Manette")) if not m.vampiro() else "La Croce di sangue cresce: %d su 3" % m.manette())
 				rete.suono("manette")
 				att = maxf(att, 2.4 * v)
 			"fase":
 				rete.suono("turno")
-				_messaggio(("Fase dei Detective" if e.f == "D" else ("Fase di Moriarty" if m.sherlock() else "Fase dei Criminali")) + " - Round %d" % m.s.round)
+				_messaggio("Turno dei Cacciatori" if m.vampiro() else ("Fase degli Agenti" if m.solo() and e.f == "D" else "Fase dei Detective" if e.f == "D" else ("Fase di Moriarty" if m.sherlock() else "Fase dei Criminali")) + " - Round %d" % m.s.round)
 			"carta":
 				rete.suono("carta")
 	return att
@@ -852,8 +1013,8 @@ func _tocca_mappa(p: Vector2) -> void:
 		sel = "c:" + c
 	else:
 		# una nostra pedina: si sceglie quella
-		if m.s.attivo in ["AG", "SC"] and _posso():
-			for b in m.in_gioco("A" if m.s.attivo == "AG" else "S"):
+		if m.s.attivo in GRUPPI_PED and _posso():
+			for b in m.in_gioco(GRUPPI_PED[m.s.attivo]):
 				if m.pezzo(b).c == c:
 					sel_b = b
 					return
@@ -881,7 +1042,7 @@ func _posso() -> bool:
 
 func _unita() -> String:
 	# Agente o Scagnozzo scelto (il primo che ha ancora Azioni)
-	var l := m.in_gioco("A" if m.s.attivo == "AG" else "S").filter(func(b): return m.pezzo(b).un < 2 and not m.pezzo(b).sdr)
+	var l := m.in_gioco(GRUPPI_PED[m.s.attivo]).filter(func(b): return m.pezzo(b).un < m.max_azioni(b) and not m.pezzo(b).sdr)
 	if not sel_b in l:
 		sel_b = l[0] if not l.is_empty() else ""
 	return sel_b
@@ -893,9 +1054,9 @@ func _filtrate() -> Array:
 		if sel.begins_with("c:"):
 			return o.filter(func(x): return str(x.get("c", "")) == sel.substr(2))
 		return o
-	if m.s.attivo in ["AG", "SC"]:
+	if m.s.attivo in GRUPPI_PED:
 		var u := _unita()
-		o = o.filter(func(x): return x.get("b", "") == u)
+		o = o.filter(func(x): return x.get("b", "") == u or x.t == "chiama")
 	if sel.begins_with("c:"):
 		return o.filter(func(x): return str(x.get("c", "")) == sel.substr(2) and x.t in ["muovi", "gioca", "indaga"])
 	if sel == "":
@@ -999,7 +1160,7 @@ func _ritratto(id: String, r: Rect2, alto := 0.62, sopra_y := 0.08) -> void:
 ## carta Risorse con il nome della Città in italiano
 func _risorsa(k: String, r: Rect2, spenta := false) -> void:
 	var col := Color(0.5, 0.5, 0.55) if spenta else Color.WHITE
-	draw_texture_rect(tex("carte/" + {"V": "verde", "G": "giallo", "P": "viola"}[Motore.colore_carta(k)]), r, false, col)
+	draw_texture_rect(tex("carte/" + ({"V": "dr_verde", "G": "dr_rosso", "P": "dr_viola"} if schermata == "gioco" and m.vampiro() else {"V": "verde", "G": "giallo", "P": "viola"})[Motore.colore_carta(k)]), r, false, col)
 	_scritta(Rect2(r.position + Vector2(5, r.size.y * 0.80), Vector2(r.size.x - 10, r.size.y * 0.13)), Motore.nome_citta(k).to_upper(), f_tit, int(r.size.y * 0.105), INCHIOSTRO, HORIZONTAL_ALIGNMENT_CENTER)
 
 func _velo(a := 0.72) -> void:
@@ -1027,6 +1188,8 @@ func _draw() -> void:
 			_disegna_finale()
 		"personaggio":
 			_disegna_scelta_personaggio()
+		"moduli":
+			_disegna_moduli()
 	if tutorial != "" and not tut.is_empty() and sopra in ["", "zoom", "finale"] and schermata == "gioco":
 		_disegna_tutorial()
 
@@ -1042,33 +1205,48 @@ func _disegna_menu() -> void:
 	if salvata != null:
 		_bottone(Rect2(o.x + 40, y, 560, 66), "Riprendi la partita", _riprendi, VERDE, 30)
 		y += 76
-	_bottone(Rect2(o.x + 40, y, 275, 66), "Tutorial Detective", func(): _inizia_tutorial("D"), BLU, 25)
-	_bottone(Rect2(o.x + 325, y, 275, 66), "Tutorial Criminali", func(): _inizia_tutorial("C"), ROSSO, 25)
-	y += 76
-	_bottone(Rect2(o.x + 40, y, 275, 60), "Regolamento", func(): sopra = "regole"; pagina = 0, ACCIAIO2, 25)
-	_bottone(Rect2(o.x + 325, y, 275, 60), "Schermo intero", func(): rete.schermo_intero(), ACCIAIO2, 25)
+	_bottone(Rect2(o.x + 40, y, 275, 62), "Tutorial: Detective", func(): _inizia_tutorial("D"), BLU, 25)
+	_bottone(Rect2(o.x + 325, y, 275, 62), "Tutorial: Criminali", func(): _inizia_tutorial("C"), ROSSO, 25)
 	y += 70
-	_bottone(Rect2(o.x + 40, y, 560, 56), "Tutorial: la partita in due", func(): _inizia_tutorial("2"), ORO.darkened(0.45), 25)
+	var altri := [["2", "In due", ORO.darkened(0.45)], ["R", "Rain & Fog", Color(0.08, 0.42, 0.40)], ["S", "Solitario", Color(0.08, 0.42, 0.40)]]
+	for j in 3:
+		var q: String = altri[j][0]
+		_bottone(Rect2(o.x + 40 + j * 190, y, 180, 54), altri[j][1], func(): _inizia_tutorial(q), altri[j][2], 23)
+	y += 62
+	_bottone(Rect2(o.x + 40, y, 275, 54), "Dracula: Cacciatori", func(): _inizia_tutorial("V"), BLU, 23)
+	_bottone(Rect2(o.x + 325, y, 275, 54), "Dracula: il Conte", func(): _inizia_tutorial("W"), Color(0.42, 0.05, 0.08), 23)
+	y += 64
+	_bottone(Rect2(o.x + 40, y, 275, 60), "Regolamento", func(): sopra = "regole"; _apri_capitolo({"base": "rf" if _usa_rf() else "base"}.get(variante, variante)), ACCIAIO2, 25)
+	_bottone(Rect2(o.x + 325, y, 275, 60), "Schermo intero", func(): rete.schermo_intero(), ACCIAIO2, 25)
 	# preparazione
 	var r := Rect2(o + Vector2(630, 40), Vector2(860, 1000))
 	_acciaio(r)
 	_scritta(Rect2(r.position + Vector2(30, 14), Vector2(800, 50)), "Prepara la partita", f_tit, 38, ORO)
-	_scelta(Rect2(r.position + Vector2(30, 70), Vector2(395, 56)), "Gioco base: i Tesori", variante == "base", func(): _cambia_variante("base"); _pubblica(), 25)
-	_scelta(Rect2(r.position + Vector2(435, 70), Vector2(395, 56)), "Sherlock Holmes: Alta Tensione", variante == "sherlock", func(): _cambia_variante("sherlock"); _pubblica(), 25)
+	for j in 3:
+		var va: String = ["base", "sherlock", "dracula"][j]
+		_scelta(Rect2(r.position + Vector2(30 + j * 270, 70), Vector2(260, 56)), ["Gioco base", "Sherlock Holmes", "Dracula"][j], variante == va, func(): _cambia_variante(va); _pubblica(), 25)
 	var yy := r.position.y + 140
+	var passo := _passo_ruoli()
 	for i in ruoli.size():
-		_disegna_ruolo(i, Rect2(r.position.x + 30, yy, 800, 154))
-		yy += PASSO_RUOLI
+		_disegna_ruolo(i, Rect2(r.position.x + 30, yy, 800, passo - 5))
+		yy += passo
+	if ruoli.size() == 2:
+		_carta_vecchia(Rect2(r.position.x + 30, yy, 800, 290))
+		_paragrafo(Rect2(r.position.x + 52, yy + 16, 756, 264), "SOLITARIO E COOPERATIVO, con %d Agenti\n\nDa soli o in due guidate i Criminali. Al posto dei Detective ci sono gli Agenti numerati, che seguono uno schema fisso: inseguono chi è In Fuga, controllano i segnalini ?, e quando si incontrano si attivano di nuovo.\n\nOgni Criminale ha 3 Azioni. Si vince rubando 3 Tesori prima che si completino le tre manette." % rf.solo, f_testo, 26, INCHIOSTRO)
 	if ruoli.size() == 3:
 		_carta_vecchia(Rect2(r.position.x + 30, yy, 800, 150))
 		_paragrafo(Rect2(r.position.x + 52, yy + 16, 756, 120), "Moriarty, da solo, vuole far esplodere tre Bombe in tre Aree diverse. Due Detective con due Agenti devono disinnescarle e completare tre volte il giro del Pericolo per arrestarlo.", f_testo, 25, INCHIOSTRO)
-	yy = r.position.y + 782
-	if variante == "base":
+	yy = r.position.y + 740
+	if variante == "dracula":
+		_scritta(Rect2(r.position.x + 30, yy, 190, 46), "Facoltativi", f_tit, 23, CARTA)
+		_scelta(Rect2(r.position.x + 225, yy, 300, 46), "Castello di Dracula: %s" % ("sì" if castello else "no"), castello, func(): castello = not castello, 21)
+		_scelta(Rect2(r.position.x + 533, yy, 297, 46), "Ospedali: %s" % ("sì" if ospedali else "no"), ospedali, func(): ospedali = not ospedali, 21)
+	if variante == "base" and rf.solo == 0 and not rf.sei:
 		_scritta(Rect2(r.position.x + 30, yy, 190, 46), "Azioni", f_tit, 23, CARTA)
 		_scelta(Rect2(r.position.x + 225, yy, 265, 46), "4 per personaggio", not due, func(): _cambia_due(false), 21)
 		_scelta(Rect2(r.position.x + 498, yy, 332, 46), "In due: 4 in comune", due, func(): _cambia_due(true), 21)
-	yy += 54
-	if variante == "base":
+	yy += 52
+	if variante == "base" and rf.solo == 0 and rf.colpo == "":
 		_scritta(Rect2(r.position.x + 30, yy, 190, 48), "Tesori da rubare", f_tit, 23, CARTA)
 		_scelta(Rect2(r.position.x + 225, yy, 70, 48), "3", tesori == 3, func(): tesori = 3)
 		_scelta(Rect2(r.position.x + 303, yy, 70, 48), "5", tesori == 5, func(): tesori = 5)
@@ -1076,7 +1254,9 @@ func _disegna_menu() -> void:
 	for i in 3:
 		var k := i
 		_scelta(Rect2(r.position.x + 512 + i * 108, yy, 102, 48), ["Lenta", "Normale", "Veloce"][i], velocita == i, func(): velocita = k, 20)
-	_bottone(Rect2(r.position.x + 30, r.position.y + 892, 800, 84), "Comincia la partita", func(): _inizia(), ROSSO, 40)
+	if variante == "base":
+		_bottone(Rect2(r.position.x + 30, yy + 54, 800, 46), "Rain & Fog: " + _moduli_txt(), func(): sopra = "moduli", Color(0.08, 0.42, 0.40), 22, true, _usa_rf())
+	_bottone(Rect2(r.position.x + 30, r.position.y + 906, 800, 76), "Comincia la partita", func(): _inizia(), ROSSO, 40)
 	# telefoni
 	var q := Rect2(o + Vector2(1520, 40), Vector2(360, 1000))
 	_acciaio(q)
@@ -1098,31 +1278,133 @@ func _disegna_menu() -> void:
 	if errore != "":
 		_paragrafo(Rect2(q.position + Vector2(24, 900), Vector2(312, 90)), errore, f_testo, 20, Color(1, 0.6, 0.5))
 
+func _passo_ruoli() -> float:
+	return minf(149.0, 596.0 / ruoli.size())
+
+func _alta_riga() -> float:
+	return (_passo_ruoli() - 25) / (2.0 if _passo_ruoli() < 110 else 3.0)
+
+func _moduli_txt() -> String:
+	if rf.solo > 0:
+		return "solitario, %d Agenti" % rf.solo
+	var l := []
+	for k in [["esp", "Esperti"], ["sei", "5-6 giocatori"], ["fer", "Ferite"], ["ind", "Indizi"]]:
+		if rf[k[0]]:
+			l.append(k[1])
+	if rf.colpo != "":
+		l.append("Colpo")
+	return ", ".join(PackedStringArray(l)) if not l.is_empty() else "nessun modulo (tocca per sceglierli)"
+
 func _disegna_ruolo(i: int, r: Rect2) -> void:
 	var u: Dictionary = ruoli[i]
 	var cri: bool = u.sq == "C"
+	var h := r.size.y
 	_box(r, Color(0.28, 0.10, 0.11) if cri else Color(0.06, 0.20, 0.29), Color(0.04, 0.05, 0.08), 3, 10)
-	var ri := Rect2(r.position + Vector2(8, 8), Vector2(124, r.size.y - 16))
+	var ri := Rect2(r.position + Vector2(8, 8), Vector2(minf(124, (h - 16) * 0.93), h - 16))
 	_ritratto(u.id, ri)
 	_box(ri, Color.TRANSPARENT, ORO, 2, 4)
-	_scritta(Rect2(r.position + Vector2(146, 8), Vector2(390, 34)), Dati.PERS[u.id][0], f_tit, 29, CARTA)
-	_scritta(Rect2(r.position + Vector2(146, 40), Vector2(390, 26)), "%s - %s" % ["Criminale" if cri else "Detective", Dati.PERS[u.id][1]], f_corsivo, 21, Color(CARTA, 0.75))
-	_paragrafo(Rect2(r.position + Vector2(146, 68), Vector2(396, 84)), "%s. %s" % [Dati.PERS[u.id][3], Dati.PERS[u.id][4]], f_testo, 20, CARTA)
+	var tx := ri.end.x + 14
+	var tw := r.position.x + 546 - tx
+	var pe: Array = {"agente": ["Gli Agenti", "Quinto giocatore", "", "I Turni degli Agenti", "Li guida da solo, con i rinforzi presi dalla Pianificazione."], "scagnozzo": ["Gli Scagnozzi", "Sesto giocatore", "", "I Turni degli Scagnozzi", "Li guida da solo, con i rinforzi presi dalla Pianificazione."]}.get(u.id, [])
+	if pe.is_empty():
+		pe = Dati.DPERS[u.id] if variante == "dracula" else Dati.PERS[u.id]
+	_scritta(Rect2(tx, r.position.y + 6, tw, 32), pe[0], f_tit, 28 if h > 120 else 25, CARTA)
+	var sotto := 38.0
+	if h > 130:
+		_scritta(Rect2(tx, r.position.y + 37, tw, 26), "%s - %s" % ["Criminale" if cri else "Detective", pe[1]], f_corsivo, 21, Color(CARTA, 0.75))
+		sotto = 64.0
+	_paragrafo(Rect2(tx, r.position.y + sotto, tw, h - sotto - 6), "%s. %s" % [pe[3], pe[4]], f_testo, 20, CARTA)
+	# a destra: personaggio (e Giorno o Notte), chi lo guida, livello o nome
 	var x := r.position.x + 556
-	if u.id != "moriarty" or variante == "base":
-		_bottone(Rect2(x, r.position.y + 10, 232, 40), "Cambia personaggio", func(): scegli_pers = i; sopra = "personaggio", ACCIAIO2, 19)
-	_bottone(Rect2(x, r.position.y + 56, 232, 46), {"ia": "IA", "schermo": "Su questo schermo", "tel": "Telefono"}[u.tipo], func(): _cambia_controllo(i), {"ia": GRIGIO, "schermo": VERDE, "tel": BLU}[u.tipo], 22)
+	var basse := h < 105   # con sei posti i comandi stanno su due righe
+	var rh := (h - 20) / (2.0 if basse else 3.0)
+	var y := r.position.y + 7
+	var bh := rh - 3
+	if u.id in ["agente", "scagnozzo"]:
+		_scritta(Rect2(x, y, 232, bh), "" if basse else "Rain & Fog", f_corsivo, 20, ORO, HORIZONTAL_ALIGNMENT_CENTER)
+	elif basse:
+		_bottone(Rect2(x, y, 84, bh), "Cambia", func(): scegli_pers = i; sopra = "personaggio", ACCIAIO2, 18)
+	elif variante == "dracula" and not cri:
+		_bottone(Rect2(x, y, 124, bh), "Cambia", func(): scegli_pers = i; sopra = "personaggio", ACCIAIO2, 19)
+		_bottone(Rect2(x + 128, y, 104, bh), "Notte" if u.mom == "N" else "Giorno", func(): _cambia_momento(i), Color(0.12, 0.30, 0.55) if u.mom == "N" else Color(0.62, 0.48, 0.05), 19)
+	elif variante == "base" or not u.id in ["moriarty"]:
+		if variante != "dracula":
+			_bottone(Rect2(x, y, 232, bh), "Cambia personaggio", func(): scegli_pers = i; sopra = "personaggio", ACCIAIO2, 19)
+	var xc := 0.0
+	if basse:
+		xc = 0.0 if u.id in ["agente", "scagnozzo"] else 88.0
+	else:
+		y += rh + 3
+	_bottone(Rect2(x + xc, y, 232 - xc, bh), {"ia": "IA", "schermo": "Questo schermo" if basse else "Su questo schermo", "tel": "Telefono"}[u.tipo], func(): _cambia_controllo(i), {"ia": GRIGIO, "schermo": VERDE, "tel": BLU}[u.tipo], 21)
+	y += rh + 3
 	match u.tipo:
 		"ia":
 			for k in 3:
 				var kk := k
-				_scelta(Rect2(x + k * 78, r.position.y + 108, 76, 40), ["Facile", "Normale", "Esperta"][k], u.liv == LIVELLI[k], func(): u.liv = LIVELLI[kk]; _accoppia(i), 17)
+				_scelta(Rect2(x + k * 78, y, 76, bh), ["Facile", "Normale", "Esperta"][k], u.liv == LIVELLI[k], func(): u.liv = LIVELLI[kk]; _accoppia(i), 17)
 		"schermo":
-			_box(Rect2(x, r.position.y + 108, 232, 40), CARTA, INCHIOSTRO, 2, 6)
-			_scritta(Rect2(x + 10, r.position.y + 108, 212, 40), u.nome, f_testo, 24, INCHIOSTRO)
-			_zona(Rect2(x, r.position.y + 108, 232, 40), func(): _modifica_nome(i))
+			_box(Rect2(x, y, 232, bh), CARTA, INCHIOSTRO, 2, 6)
+			_scritta(Rect2(x + 10, y, 212, bh), u.nome, f_testo, 23, INCHIOSTRO)
+			_zona(Rect2(x, y, 232, bh), func(): _modifica_nome(i))
 		"tel":
-			_scritta(Rect2(x, r.position.y + 108, 232, 40), u.nome, f_grasso, 26, ORO, HORIZONTAL_ALIGNMENT_CENTER)
+			_scritta(Rect2(x, y, 232, bh), u.nome, f_grasso, 25, ORO, HORIZONTAL_ALIGNMENT_CENTER)
+
+## i moduli di Rain & Fog: si possono combinare, tranne il solitario che si gioca per conto suo
+func _disegna_moduli() -> void:
+	_velo()
+	var r := Rect2(size / 2 - Vector2(820, 450), Vector2(1640, 900))
+	_acciaio(r)
+	_scritta(Rect2(r.position + Vector2(40, 18), Vector2(1100, 50)), "Rain & Fog: scegli i moduli", f_tit, 40, ORO)
+	_bottone(Rect2(r.end.x - 220, r.position.y + 20, 190, 52), "Fatto", func(): sopra = "", VERDE)
+	var solo: bool = rf.solo > 0
+	var voci := [
+		["esp", "Esperti", "ped_agente_e", "Agenti e Scagnozzi Esperti: un dado migliore. Gli Agenti Esperti mettono Posti di Blocco sulle strade, gli Scagnozzi Esperti impediscono di indagare nella loro Città."],
+		["sei", "5 o 6 giocatori", "num_att", "Un giocatore guida gli Agenti e uno gli Scagnozzi, e chiamano rinforzi dalla Pianificazione. Comprende gli Esperti."],
+		["fer", "Ferite", "", "Chi è colpito e non ha carte da scartare prende carte Ferita: occupano posto in mano finché non ci si cura."],
+		["ind", "Indizi", "i0", "I Detective cercano Indizi: ognuno fa salire di più il Pericolo quando si scopre un Criminale."]]
+	for j in 4:
+		var q: Array = voci[j]
+		var c := Rect2(r.position + Vector2(40 + j * 392, 92), Vector2(380, 290))
+		var su: bool = rf[q[0]] and not solo
+		_box(c, Color(0.08, 0.34, 0.33) if su else ACCIAIO2, ORO if su else Color(0.04, 0.05, 0.08), 4, 10)
+		_img("tes/" + q[2] if q[2] != "" else "carte/ferita", Rect2(c.position + Vector2(12, 12), Vector2(90, 100)))
+		_scritta(Rect2(c.position + Vector2(112, 18), Vector2(256, 40)), q[1], f_tit, 28, ORO)
+		_scritta(Rect2(c.position + Vector2(112, 62), Vector2(256, 34)), "si usa" if su else "non si usa", f_corsivo, 24, CARTA)
+		_paragrafo(Rect2(c.position + Vector2(16, 120), Vector2(348, 160)), q[3], f_testo, 23, CARTA)
+		var k: String = q[0]
+		_zona(c, func(): _tocca_modulo(k))
+	var y := r.position.y + 400
+	_scritta(Rect2(r.position.x + 40, y, 900, 36), "Un Colpo al posto dei Tesori", f_tit, 27, ORO)
+	var col := [["", "Nessun Colpo", "", "Si rubano i Tesori, come nel gioco base."],
+		["corona", "La corona", "regina", "La Regina viaggia per l'Europa: prendetele la corona prima che torni a Londra."],
+		["lingotti", "I lingotti", "treno", "L'Orient Express corre verso Parigi carico d'oro: fermatelo lungo la strada."],
+		["bracciale", "Il braccialetto", "castello", "È in uno di tre castelli: scoprite quale, mentre i Detective mettono le Guardie."]]
+	for j in 4:
+		var q: Array = col[j]
+		var c := Rect2(r.position + Vector2(40 + j * 392, 440), Vector2(380, 190))
+		var su: bool = rf.colpo == q[0] and not solo
+		_box(c, Color(0.08, 0.34, 0.33) if su else ACCIAIO2, ORO if su else Color(0.04, 0.05, 0.08), 4, 10)
+		if q[2] != "":
+			_img("tes/" + q[2], Rect2(c.position + Vector2(12, 12), Vector2(100, 80)))
+		_scritta(Rect2(c.position + Vector2(122 if q[2] != "" else 16, 26), Vector2(246, 44)), q[1], f_tit, 28, ORO)
+		_paragrafo(Rect2(c.position + Vector2(16, 98), Vector2(348, 86)), q[3], f_testo, 23, CARTA)
+		var k: String = q[0]
+		_zona(c, func(): rf.colpo = k; rf.solo = 0; _cambia_moduli())
+	y = r.position.y + 650
+	_scritta(Rect2(r.position.x + 40, y, 1100, 36), "Solitario e cooperativo: i Criminali contro gli Agenti automatici", f_tit, 27, ORO)
+	for j in 5:
+		var n: int = [0, 5, 6, 7, 8][j]
+		_scelta(Rect2(r.position.x + 40 + j * 314, y + 42, 302, 62), ["No", "Facile: 5 Agenti", "Normale: 6 Agenti", "Difficile: 7 Agenti", "Impossibile: 8 Agenti"][j], rf.solo == n, func(): rf.solo = n; _cambia_moduli(), 24)
+	_paragrafo(Rect2(r.position.x + 40, y + 118, 1560, 120), "I moduli si possono combinare. Il solitario si gioca invece da solo, con le regole del gioco base e senza Detective. Le regole complete sono nel Regolamento.", f_testo, 25, CARTA)
+
+func _tocca_modulo(k: String) -> void:
+	rf[k] = not rf[k] or rf.solo > 0
+	if k == "sei" and rf.sei:
+		rf.esp = true
+	if k == "esp" and not rf.esp:
+		rf.sei = false
+	rf.solo = 0
+	_cambia_moduli()
 
 func _modifica_nome(i: int) -> void:
 	campo_i = i
@@ -1142,31 +1424,33 @@ func _nome_fatto() -> void:
 
 func _posiziona_campo() -> void:
 	if campo.visible and schermata == "menu" and campo_i >= 0:
-		campo.position = Vector2((size.x - 1920) / 2 + 630 + 30 + 556, (size.y - 1080) / 2 + 40 + 140 + campo_i * PASSO_RUOLI + 104)
-		campo.size = Vector2(232, 46)
+		campo.position = Vector2((size.x - 1920) / 2 + 630 + 30 + 556, (size.y - 1080) / 2 + 40 + 140 + campo_i * _passo_ruoli() + _alta_riga() * (1 if _passo_ruoli() < 110 else 2) + (10 if _passo_ruoli() < 110 else 13))
+		campo.size = Vector2(232, _alta_riga() - 3)
 	elif campo.visible:
 		campo.visible = false
 
 func _disegna_scelta_personaggio() -> void:
 	_velo()
 	var u: Dictionary = ruoli[scegli_pers]
-	var r := Rect2(size / 2 - Vector2(800, 440), Vector2(1600, 880))
+	var r := Rect2(size / 2 - Vector2(930, 440), Vector2(1860, 880))
 	_acciaio(r)
-	_scritta(Rect2(r.position + Vector2(40, 18), Vector2(1100, 50)), "Scegli il %s" % ("Criminale" if u.sq == "C" else "Detective"), f_tit, 40, ORO)
+	var dr := variante == "dracula"
+	_scritta(Rect2(r.position + Vector2(40, 18), Vector2(1100, 50)), "Scegli il %s" % ("Cacciatore" if dr else ("Criminale" if u.sq == "C" else "Detective")), f_tit, 40, ORO)
 	_bottone(Rect2(r.end.x - 220, r.position.y + 20, 190, 52), "Chiudi", func(): sopra = "", ROSSO)
-	var n := 0
-	for id in TUTTI:
-		if not u.sq in Dati.PERS[id][2] or (due and variante == "base" and id == "naira"):
-			continue
-		var c := Rect2(r.position + Vector2(40 + (n % 5) * 306, 92 + (n / 5) * 385), Vector2(296, 372))
-		n += 1
+	var l: Array = CACCIATORI if dr else TUTTI.filter(func(id): return u.sq in Dati.PERS[id][2] and not (due and variante == "base" and id == "naira"))
+	var col := 3 if dr else (8 if l.size() > 12 else 6)
+	var cw := (r.size.x - 40) / col
+	for n in l.size():
+		var id: String = l[n]
+		var pe: Array = Dati.DPERS[id] if dr else Dati.PERS[id]
+		var c := Rect2(r.position + Vector2(20 + (n % col) * cw, 92 + (n / col) * 385), Vector2(cw - 10, 372))
 		_box(c, ACCIAIO2, ORO if id == u.id else Color(0.04, 0.05, 0.08), 4, 8)
-		_ritratto(id, Rect2(c.position + Vector2(8, 8), Vector2(280, 186)), 0.5)
-		_scritta(Rect2(c.position + Vector2(12, 198), Vector2(272, 32)), Dati.PERS[id][0], f_tit, 25, ORO)
-		_scritta(Rect2(c.position + Vector2(12, 228), Vector2(272, 24)), Dati.PERS[id][3], f_grasso, 20, CARTA)
-		_paragrafo(Rect2(c.position + Vector2(12, 254), Vector2(272, 112)), Dati.PERS[id][4], f_testo, 19, CARTA)
-		var d: String = id
-		_zona(c, func(): _cambia_personaggio(scegli_pers, d); sopra = "")
+		_ritratto(id, Rect2(c.position + Vector2(8, 8), Vector2(c.size.x - 16, 176)), 0.5)
+		var w := c.size.x - 20
+		_scritta(Rect2(c.position + Vector2(10, 188), Vector2(w, 32)), pe[0], f_tit, 25, ORO)
+		_scritta(Rect2(c.position + Vector2(10, 218), Vector2(w, 24)), pe[3], f_grasso, 20, CARTA)
+		_paragrafo(Rect2(c.position + Vector2(10, 244), Vector2(w, 122)), pe[4], f_testo, 19, CARTA)
+		_zona(c, func(): _cambia_personaggio(scegli_pers, id); sopra = "")
 
 func _qr(r: Rect2) -> void:
 	_box(r, Color.WHITE, INCHIOSTRO, 3, 8)
@@ -1207,10 +1491,10 @@ func _disegna_sipario(chi: Array) -> void:
 	_velo(0.82)
 	var r := Rect2(size / 2 - Vector2(420, 210), Vector2(840, 420))
 	_carta_vecchia(r)
-	var sq: String = m.s.pers[chi[0]].sq
-	_ritratto(m.s.pers[chi[0]].id, Rect2(r.position + Vector2(30, 40), Vector2(220, 280)))
+	var sq := _sq_di(chi[0])
+	_ritratto(_id_di(chi[0]), Rect2(r.position + Vector2(30, 40), Vector2(220, 280)))
 	_scritta(Rect2(r.position + Vector2(280, 40), Vector2(530, 60)), "Tocca a %s" % Motore.new()._lista(chi.map(func(p): return ctrl[p].nome)), f_tit, 42, ROSSO if sq == "C" else BLU)
-	_paragrafo(Rect2(r.position + Vector2(280, 112), Vector2(530, 190)), "Sullo schermo stanno per comparire le carte%s.\n\n%s" % [" e le posizioni segrete dei Criminali" if sq == "C" else " dei Detective", "Detective, giratevi!" if sq == "C" else "Criminali, giratevi!"], f_testo, 28, INCHIOSTRO)
+	_paragrafo(Rect2(r.position + Vector2(280, 112), Vector2(530, 190)), "Sullo schermo stanno per comparire le carte%s.\n\n%s" % ([" e la posizione segreta di Dracula" if sq == "C" else " dei Cacciatori", "Cacciatori, giratevi!" if sq == "C" else "Dracula, girati!"] if m.vampiro() else [" e le posizioni segrete dei Criminali" if sq == "C" else " dei Detective", "Detective, giratevi!" if sq == "C" else "Criminali, giratevi!"]), f_testo, 28, INCHIOSTRO)
 	_bottone(Rect2(r.position + Vector2(280, 324), Vector2(530, 72)), "Sono io, mostra", func(): sipario = sq, VERDE, 32)
 
 func _disegna_mappa() -> void:
@@ -1232,7 +1516,7 @@ func _disegna_mappa() -> void:
 		_segna_area(m.s.pioggia, Color(0.35, 0.6, 1, 0.30), q)
 	if m.s.sab != "":
 		_segna_area(m.s.sab, Color(0.1, 0.1, 0.1, 0.40), q)
-	if not m.s.dec.is_empty() and m.s.dec[0].has("a") and m.s.dec[0].k in ["posiziona", "chiparte"] and _posso():
+	if not m.s.dec.is_empty() and m.s.dec[0].has("a") and m.s.dec[0].k in ["posiziona", "chiparte", "indizio"] and m.s.dec[0].a != "" and _posso():
 		_segna_area(m.s.dec[0].a, Color(1, 0.9, 0.4, 0.22), q)
 	# segreti dei Criminali
 	if _vede("C"):
@@ -1283,6 +1567,8 @@ func _disegna_mappa() -> void:
 		_scritta(Rect2(p - Vector2(42, 13) * q, Vector2(84, 26) * q), "PASSATO", f_tit, int(17 * q), ORO, HORIZONTAL_ALIGNMENT_CENTER)
 	for c in m.s.esplose:
 		_img("tes/esplosione", Rect2(_a_schermo(_citta_pos(c)) + Vector2(-28, -28) * q, Vector2(56, 56) * q), Color(1, 1, 1, 0.85))
+	for x in _segni_mappa(_vede("C")):
+		_disegna_segno(x, q)
 	_disegna_pedine(q)
 	_disegna_lampi(q)
 	# ultime notizie
@@ -1299,6 +1585,102 @@ func _disegna_mappa() -> void:
 		_scritta(rm.grow(-12), messaggio, f_tit, 30, Color(ORO, al), HORIZONTAL_ALIGNMENT_CENTER)
 	if z > 1.01:
 		_bottone(Rect2(M.end.x - 150, M.position.y + 12, 138, 42), "Tutta la mappa", func(): z = 1.0; _limita(), ACCIAIO2, 17)
+
+## i segni delle espansioni sulla mappa, uguali per il tavolo e per i telefoni:
+## [immagine, Città (o strada "a|b"), dx, dy, larghezza, scritta]. Con «segreti» ci sono anche quelli che vede solo la squadra C.
+func _segni_mappa(segreti: bool) -> Array:
+	var r := []
+	var s := m.s
+	if m.vampiro():
+		if s.osp:
+			for c in Dati.OSPEDALI:
+				r.append(["ospedale", c, 52 if c == "mosca" else -52, 8, 44, ""])
+		if s.cast:
+			r.append(["castello_dracula", "castello", 0, -8, 96, ""])
+		for x in s.rel:
+			var n: int = s.rel.filter(func(y): return y.c == x.c).find(x)
+			r.append(["r_" + x.r, x.c, 50 + n * 22, -34 + n * 8, 38, ""])
+		for t in s.tane:
+			r.append(["tana_" + t, s.tane[t], 0, 40, 76, ""])
+		for q in [["t_ostia", s.ostia], ["t_croce", s.croce]]:
+			if q[1] != "":
+				r.append([q[0], q[1], -50, -44, 44, ""])
+		if segreti:
+			for x in s.prep:
+				r.append(["ped_servo", x.k, -44, -10, 36, "pronto"])
+		return r
+	for x in s.blocchi:
+		r.append(["blocco", x, 0, 0, 62, ""])
+	for x in s.ind.map:
+		r.append([x.id, x.c, 54, 14, 62, ""])
+	if not s.colpo.is_empty():
+		var id: String = s.colpo.id
+		for j in range(s.colpo.nf, 2):
+			r.append(["lente%d" % (j + 1), s.colpo.info[j], -50, 16, 44, ""])
+		if segreti:
+			for j in range(s.colpo.pf, 2):
+				r.append(["maschera%d" % (j + 1), s.colpo.piani[j], 50, 16, 44, ""])
+		if id == "bracciale":
+			for c in Motore.CASTELLI:
+				var g := int(s.colpo.gcast.get(c, 0))
+				r.append(["castello", c, 0, 44, 70, "" if g == 0 else ("1 Guardia" if g == 1 else "%d Guardie" % g)])
+				if segreti and (c in s.colpo.visti or s.colpo.pf >= 2):
+					r.append(["bracciale" if c == s.colpo.vero else "vuoto", c, 46, 34, 48, ""])
+		elif s.colpo.pos >= 0:
+			if id == "corona":
+				r.append(["regina", Motore.TOUR[mini(s.colpo.pos, 8)], 52, -30, 56, ""])
+			else:
+				var t := m.treno()
+				r.append(["treno", t[0] if t.size() == 1 else "%s|%s" % t, 0, -34 if t.size() == 1 else 0, 88, ""])
+	return r
+
+func _disegna_segno(x: Array, q: float) -> void:
+	var p := _a_schermo(_citta_pos(x[1])) + Vector2(x[2], x[3]) * q
+	var l: float = x[4] * q
+	if x[0].begins_with("lente") or x[0].begins_with("maschera"):
+		var col := BLU if x[0].begins_with("lente") else ROSSO
+		draw_circle(p, l * 0.5, Color(0.04, 0.05, 0.08))
+		draw_circle(p, l * 0.43, col)
+		_scritta(Rect2(p - Vector2(l, l) / 2, Vector2(l, l)), x[0].right(1), f_tit, int(l * 0.62), CARTA, HORIZONTAL_ALIGNMENT_CENTER)
+	elif x[0] == "vuoto":
+		draw_line(p - Vector2(l, l) * 0.3, p + Vector2(l, l) * 0.3, ROSSO, 7 * q, true)
+		draw_line(p + Vector2(-l, l) * 0.3, p + Vector2(l, -l) * 0.3, ROSSO, 7 * q, true)
+	else:
+		_img("tes/" + x[0], Rect2(p - Vector2(l, l) / 2, Vector2(l, l)))
+	if x[5] != "":
+		var rr := Rect2(p + Vector2(-46, l / q * 0.36) * q, Vector2(92, 22) * q)
+		_box(rr, Color(0.04, 0.05, 0.08, 0.85), ORO, 1, 4)
+		_scritta(rr.grow(-3), x[5], f_tit, int(16 * q), ORO, HORIZONTAL_ALIGNMENT_CENTER)
+
+## riquadro informativo delle espansioni, anche per i telefoni: righe di testo
+func _riepilogo(segreti: bool) -> Array:
+	var s := m.s
+	var r := []
+	var nc := func(c): return Motore.nome_citta(c)
+	if m.vampiro():
+		r.append("%s. Oscurità %d su 12, Eventi rimasti %d." % ["Notte" if s.mom == "N" else "Giorno", s.osc, s.ev.size()])
+		r.append("Valigia: %s." % (m._lista(s.val.map(func(x): return Dati.RELIQUIE[x])) if not s.val.is_empty() else "vuota"))
+		r.append("Tane: %s. Servi in gioco: %d, in preparazione: %d." % [m._lista(s.tane.keys().map(func(t): return "%s (%s)" % [Dati.TANE[t].get_slice(":", 0), nc.call(s.tane[t])])) if not s.tane.is_empty() else "nessuna", m.in_gioco("S").size(), s.prep.size()])
+		return r
+	if not s.colpo.is_empty():
+		var c: Dictionary = s.colpo
+		r.append("Il Colpo: %s." % Motore._min(Motore.COLPI[c.id].n))
+		for j in 2:
+			var q: Dictionary = Motore.COLPI[c.id].q[j]
+			var cosa := []
+			for k in ["V", "G", "P"]:
+				if q[k] > 0:
+					cosa.append("%d %s" % [q[k], Motore.NOME_RIS[k]])
+			r.append("%d. Costa %s, Lucchetti %d. Piano: %s. Informazioni: %s." % [j + 1, m._lista(cosa), c.luc[j], "fatto" if c.pf > j else (nc.call(c.piani[j]) if segreti else "Città segreta"), "trovate" if c.nf > j else nc.call(c.info[j])])
+		if c.id != "bracciale":
+			r.append("Guardie: %d." % c.gua)
+	if m.rf("ind"):
+		r.append("Indizi trovati: %d. Ogni scoperta vale %d Pericolo." % [s.ind.presi.size(), 1 + s.ind.presi.size()])
+	if m.rf("esp"):
+		r.append("Posti di Blocco sulle strade: %d." % s.blocchi.size())
+	if m.solo():
+		r.append("Solitario: %d Agenti automatici." % s.ag.size())
+	return r
 
 func _segna_area(a: String, col: Color, q: float) -> void:
 	for c in Motore.AREA_CITTA[a]:
@@ -1329,11 +1711,24 @@ func _disegna_pedine(q: float) -> void:
 
 func _pedina(b: String, p: Vector2, q: float, alfa := 1.0) -> void:
 	var pz := m.pezzo(b)
-	var id: String = "agente" if b[0] == "A" else ("scagnozzo" if b[0] == "S" else pz.id)
+	if b[0] == "A" and m.solo():
+		# gli Agenti numerati del solitario: gialli se devono ancora attivarsi
+		var l := 62.0 * q
+		var rr := Rect2(p - Vector2(l / 2, l), Vector2(l, l * 1.1))
+		draw_texture_rect(tex("tes/num_att" if pz.get("att", false) else "tes/num_off"), rr, false, Color(1, 1, 1, alfa))
+		_scritta(Rect2(rr.position + Vector2(0, l * 0.58), Vector2(l, l * 0.5)), str(int(b.substr(1)) + 1), f_tit, int(34 * q), Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, int(8 * q))
+		return
+	var id: String = {"A": "agente", "S": "servo" if m.vampiro() else "scagnozzo", "B": "brigante"}.get(b[0], "")
+	if id == "":
+		id = pz.id
+	elif pz.get("esp", false):
+		id += "_e"
 	var t := tex("tes/ped_" + id)
 	var h := (108.0 if b[0] == "P" else 92.0) * q
+	if m.vampiro() and b[0] != "P":
+		h = 84.0 * q
 	var w := h * t.get_width() / t.get_height()
-	var attivo: bool = m.s.attivo == b or (m.s.attivo in ["AG", "SC"] and sel_b == b and _posso())
+	var attivo: bool = m.s.attivo == b or (m.s.attivo in GRUPPI_PED and sel_b == b and _posso())
 	draw_set_transform(p, 0, Vector2(1, 0.35))
 	draw_circle(Vector2.ZERO, w * 0.5, Color(0, 0, 0, 0.45 * alfa))
 	if attivo:
@@ -1345,7 +1740,7 @@ func _pedina(b: String, p: Vector2, q: float, alfa := 1.0) -> void:
 		draw_set_transform(Vector2.ZERO)
 		return
 	draw_texture_rect(t, Rect2(p - Vector2(w / 2, h), Vector2(w, h)), false, Color(1, 1, 1, alfa))
-	if b[0] != "P":
+	if b[0] != "P" and not m.vampiro():
 		var c := p + Vector2(w * 0.36, -h * 0.12)
 		draw_circle(c, 13 * q, Color(0.05, 0.06, 0.1))
 		draw_circle(c, 11 * q, BLU if b[0] == "A" else ROSSO)
@@ -1395,20 +1790,30 @@ func _disegna_mostra() -> void:
 		"dado":
 			var f: String = mostra.f
 			if e < mostra.d * 0.45:
-				f = ["colpito", "minaccia", "mancato"][int(e * 16) % 3]
+				var facce := ["colpito", "minaccia", "mancato"]
+				if f.begins_with("r_"):
+					facce = ["r_acqua", "r_croce", "r_aglio", "r_specchio", "r_paletto", "r_ostia"]
+				elif f in ["dmorso", "dartiglio", "dminaccia"]:
+					facce = ["dmorso", "dartiglio", "dminaccia"]
+				f = facce[int(e * 16) % facce.size()]
 			var lato := 150.0
 			var giro := (1.0 - clampf(e / (mostra.d * 0.45), 0, 1)) * 5.0
 			_box(Rect2(c - Vector2(260, 140), Vector2(520, 280)), Color(0.04, 0.05, 0.08, 0.86 * k), Color(ORO, k), 3, 12)
 			draw_set_transform(c + Vector2(0, -18), giro, Vector2.ONE)
-			draw_texture_rect(tex("tes/dado_" + f), Rect2(-lato / 2, -lato / 2, lato, lato), false, Color(1, 1, 1, k))
+			draw_texture_rect(tex("tes/" + ("" if f.begins_with("r_") else "dado_") + f), Rect2(-lato / 2 * (0.8 if f.begins_with("r_") else 1.0), -lato / 2, lato * (0.8 if f.begins_with("r_") else 1.0), lato), false, Color(1, 1, 1, k))
 			draw_set_transform(Vector2.ZERO)
 			if e > mostra.d * 0.45:
-				_scritta(Rect2(c + Vector2(-240, 70), Vector2(480, 54)), {"colpito": "Colpito!", "minaccia": "Minaccia", "mancato": "Mancato"}[f], f_tit, 42, Color(ORO, k), HORIZONTAL_ALIGNMENT_CENTER)
+				_scritta(Rect2(c + Vector2(-240, 70), Vector2(480, 54)), _nome_dado(f, mostra.get("ok", false)), f_tit, 42, Color(ORO, k), HORIZONTAL_ALIGNMENT_CENTER)
 		"furto":
 			_box(Rect2(c - Vector2(380, 190), Vector2(760, 380)), Color(0.04, 0.05, 0.08, 0.88 * k), Color(ORO, k), 4, 12)
 			_img("tes/" + mostra.id, Rect2(c - Vector2(200, 170), Vector2(400, 230)), Color(1, 1, 1, k))
-			_scritta(Rect2(c + Vector2(-360, 66), Vector2(720, 50)), "%s RUBATO!" % "TESORO", f_tit, 44, Color(1, 0.4, 0.3, k), HORIZONTAL_ALIGNMENT_CENTER)
+			_scritta(Rect2(c + Vector2(-360, 66), Vector2(720, 50)), "COLPO RIUSCITO!" if not m.s.colpo.is_empty() else "TESORO RUBATO!", f_tit, 44, Color(1, 0.4, 0.3, k), HORIZONTAL_ALIGNMENT_CENTER)
 			_scritta(Rect2(c + Vector2(-360, 120), Vector2(720, 44)), "%s, %s" % [Dati.TESORI[mostra.id][0], Motore.nome_citta(mostra.c)], f_testo, 30, Color(CARTA, k), HORIZONTAL_ALIGNMENT_CENTER)
+
+func _nome_dado(f: String, ok := false) -> String:
+	if f.begins_with("r_"):
+		return Motore._mai(Dati.RELIQUIE[f.substr(2)]) + (": a segno!" if ok else ": a vuoto")
+	return {"colpito": "Colpito!", "minaccia": "Minaccia", "mancato": "Mancato", "dmorso": "Morso!", "dartiglio": "Artiglio!", "dminaccia": "Minaccia"}.get(f, "")
 
 # ------------------------------------------------------------------ barra in alto
 func _disegna_barra() -> void:
@@ -1416,8 +1821,15 @@ func _disegna_barra() -> void:
 	var t := "Preparazione" if m.s.fase == "prep" else "Round %d" % m.s.round
 	_scritta(Rect2(26, 8, 170, 46), t, f_tit, 27, ORO)
 	# fasi del Round
-	var fasi := [["C", "Moriarty" if m.sherlock() else "Criminali", ROSSO], ["D", "Detective", BLU]]
+	var fasi := [["C", "Moriarty" if m.sherlock() else "Criminali", ROSSO], ["D", "Agenti" if m.solo() else "Detective", BLU]]
 	var x := 200.0
+	if m.vampiro():
+		fasi = [["C", "Dracula", ROSSO], ["D", "Cacciatori", BLU]]
+		if m.s.mom != "":
+			x = 196.0
+			_img("tes/notte" if m.s.mom == "N" else "tes/giorno", Rect2(x, 9, 44, 44))
+			_scritta(Rect2(x + 50, 8, 84, 46), "Notte" if m.s.mom == "N" else "Giorno", f_tit, 23, CARTA)
+			x += 138
 	for f in fasi:
 		var su: bool = m.s.fase == f[0]
 		_box(Rect2(x, 12, 170, 38), f[2] if su else Color(0.1, 0.12, 0.17), ORO if su else Color(0.3, 0.33, 0.42), 2, 6)
@@ -1425,7 +1837,7 @@ func _disegna_barra() -> void:
 		x += 178
 	_scritta(Rect2(x + 16, 8, size.x - x - 16 - 800, 46), _chi_testo(), f_grasso, 26, CARTA)
 	var b := size.x - 18
-	for q in [["Menu", func(): _al_menu(), ROSSO], ["Regole", func(): sopra = "regole", BLU], ["Diario", func(): sopra = "diario", ACCIAIO2], [["Lenta", "Normale", "Veloce"][velocita], func(): velocita = (velocita + 1) % 3, ACCIAIO2], ["Segnalini: auto" if aiuti else "Segnalini: a mano", func(): aiuti = not aiuti, ACCIAIO2]]:
+	for q in [["Menu", func(): _al_menu(), ROSSO], ["Regole", _apri_regole, BLU], ["Diario", func(): sopra = "diario", ACCIAIO2], [["Lenta", "Normale", "Veloce"][velocita], func(): velocita = (velocita + 1) % 3, ACCIAIO2], ["Segnalini: auto" if aiuti else "Segnalini: a mano", func(): aiuti = not aiuti, ACCIAIO2]]:
 		var w := 112.0 if not str(q[0]).begins_with("Segn") else 190.0
 		b -= w
 		_bottone(Rect2(b, 12, w - 6, 38), q[0], q[1], q[2], 19)
@@ -1437,6 +1849,12 @@ func _disegna_squadre() -> void:
 	var y := 62.0
 	var alto := size.y - 62 - 192
 	var n: int = m.s.pers.size()
+	if m.vampiro():
+		_disegna_squadre_vamp(y, alto)
+		return
+	if m.solo():
+		_disegna_squadre_solo(y, alto)
+		return
 	var h := (alto - 2 * 58 - 8) / 4.0
 	for sq in ["D", "C"]:
 		for i in m.di_squadra(sq):
@@ -1449,7 +1867,9 @@ func _disegna_squadre() -> void:
 		var l: Array = m.s.ag if sq == "D" else m.s.sc
 		var x := r.position.x + 112
 		for a in l:
-			_img("tes/ped_agente" if sq == "D" else "tes/ped_scagnozzo", Rect2(x, r.position.y + 4, 32, 44), Color.WHITE if a.c == "" else Color(0.25, 0.28, 0.34, 0.55))
+			if a.get("via", false):
+				continue
+			_img(("tes/ped_agente" if sq == "D" else "tes/ped_scagnozzo") + ("_e" if a.get("esp", false) else ""), Rect2(x, r.position.y + 4, 32, 44), Color.WHITE if a.c == "" else Color(0.25, 0.28, 0.34, 0.55))
 			x += 33
 		y += 58
 		if sq == "D":
@@ -1458,6 +1878,46 @@ func _disegna_squadre() -> void:
 		var r := Rect2(8, y, 248, h - 6)
 		_acciaio(r)
 		_paragrafo(r.grow(-16), "Moriarty vince con tre Aree in Tensione.", f_corsivo, 22, CARTA, HORIZONTAL_ALIGNMENT_CENTER)
+
+func _disegna_squadre_solo(y: float, alto: float) -> void:
+	var h := 178.0
+	for i in m.di_squadra("C"):
+		_scheda_pers(i, Rect2(8, y, 248, h - 6))
+		y += h
+	var r := Rect2(8, y, 248, 52)
+	_box(r, Color(0.28, 0.10, 0.11), Color(0.04, 0.05, 0.08), 2, 8)
+	_scritta(Rect2(r.position + Vector2(8, 4), Vector2(104, 44)), "Rifugio", f_tit, 20, CARTA)
+	for j in m.s.sc.size():
+		_img("tes/ped_scagnozzo", Rect2(120 + j * 36, y + 4, 32, 44), Color.WHITE if m.s.sc[j].c == "" else Color(0.25, 0.28, 0.34, 0.55))
+	y += 62
+	r = Rect2(8, y, 248, 62 + alto - y)
+	_acciaio(r)
+	_scritta(Rect2(22, y + 8, 220, 30), "Agenti", f_tit, 24, ORO)
+	for j in m.s.ag.size():
+		var a: Dictionary = m.s.ag[j]
+		var rr := Rect2(20 + (j % 4) * 57, y + 46 + (j / 4) * 92, 54, 60)
+		draw_texture_rect(tex("tes/num_att" if a.get("att", false) else "tes/num_off"), rr, false, Color.WHITE if a.c != "" else Color(0.4, 0.4, 0.45))
+		_scritta(Rect2(rr.position + Vector2(0, 30), Vector2(54, 30)), str(j + 1), f_tit, 28, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, 7)
+		_scritta(Rect2(rr.position + Vector2(-1, 62), Vector2(56, 22)), Motore.nome_citta(a.c) if a.c != "" else "in Centrale", f_testo, 16, CARTA, HORIZONTAL_ALIGNMENT_CENTER)
+
+func _disegna_squadre_vamp(y: float, alto: float) -> void:
+	var h := (alto - 60) / 5.0
+	_scheda_pers(0, Rect2(8, y, 248, h - 6))
+	y += h
+	# al Castello: Servi e Briganti non ancora in gioco
+	var r := Rect2(8, y, 248, 54)
+	_box(r, Color(0.28, 0.10, 0.11), Color(0.04, 0.05, 0.08), 2, 8)
+	var x := 16.0
+	for q in [["servo", m.s.sc], ["brigante", m.s.br]]:
+		for j in q[1].size():
+			var pronto: bool = q[0] == "servo" and m.s.prep.any(func(p): return int(p.i) == j)
+			_img("tes/ped_" + q[0], Rect2(x, y + 5, 42, 44), Color(1, 0.75, 0.3) if pronto else (Color.WHITE if q[1][j].c == "" else Color(0.25, 0.22, 0.26, 0.6)))
+			x += 45
+		x += 4
+	y += 60
+	for i in m.di_squadra("D"):
+		_scheda_pers(i, Rect2(8, y, 248, h - 6))
+		y += h
 
 func _scheda_pers(i: int, r: Rect2) -> void:
 	var p: Dictionary = m.s.pers[i]
@@ -1488,10 +1948,20 @@ func _scheda_pers(i: int, r: Rect2) -> void:
 	_scritta(Rect2(x, r.position.y + 56, w, 26), st, f_grasso, 21, Color(1, 0.75, 0.35) if cri and not p.nas else CARTA)
 	# carte in mano (dorso) e azioni fatte
 	var yc := r.position.y + 86
+	if m.vampiro():
+		if p.sq == "D":
+			_img("tes/notte" if p.mom == "N" else "tes/giorno", Rect2(lr.position.x - 3, lr.position.y - 3, 34, 34))
+			for k in p.morsi + (1 if p.id == "mina" else 0):
+				_img("tes/morso", Rect2(lr.end.x - 30 - k * 14, lr.end.y - 32, 28, 28))
+		elif m.s.mare:
+			_scritta(Rect2(x, r.position.y + 56, w, 26), "in mare", f_grasso, 21, Color(0.6, 0.8, 1))
+		yc = r.position.y + 82
 	for k in p.mano.size():
-		draw_texture_rect(tex("carte/retro_r"), Rect2(x + k * 24, yc, 30, 46), false)
+		draw_texture_rect(tex("carte/retro_dr" if m.vampiro() else "carte/retro_r"), Rect2(x + k * 24, yc, 30, 46), false)
+	for k in m.ferite(i):
+		draw_texture_rect(tex("carte/ferita"), Rect2(x + (p.mano.size() + k) * 24, yc, 30, 46), false)
 	var punti: bool = m.s.fase == p.sq
-	if not punti or r.size.y > 190:
+	if (not punti and r.size.y > 160) or r.size.y > 190:
 		_scritta(Rect2(x, yc + 48, w, 24), "%d cart%s in %s" % [p.mano.size(), "a" if p.mano.size() == 1 else "e", "comune" if m.in_due() else "mano"], f_testo, 18, Color(CARTA, 0.8))
 	if punti:
 		var mx := m.max_azioni("P%d" % i)
@@ -1503,6 +1973,9 @@ func _scheda_pers(i: int, r: Rect2) -> void:
 func _disegna_destra() -> void:
 	var x := M.end.x + 8
 	var w := size.x - x - 8
+	if m.vampiro():
+		_disegna_destra_vamp(x, w)
+		return
 	# Pericolo e manette
 	var r := Rect2(x, 62, w, 180)
 	_acciaio(r)
@@ -1530,6 +2003,8 @@ func _disegna_destra() -> void:
 			n = ["tes/mn0", "tes/mn1", "tes/mn2d", "tes/mn3d", "tes/mn4d", "tes/mn3"][mini(man, 5)]
 		draw_texture_rect(tex(n), rm, false)
 	var xt := rm.end.x + 8
+	for j in m.s.ind.presi.size():
+		_img("tes/" + m.s.ind.presi[j], Rect2(an.get_center() + Vector2(-44 + j * 22, -24 + j * 8), Vector2(48, 42)))
 	_scritta(Rect2(xt, 74, r.end.x - xt - 10, 28), "Pericolo", f_tit, 22, ORO, HORIZONTAL_ALIGNMENT_CENTER)
 	_scritta(Rect2(xt, 106, r.end.x - xt - 10, 54), "%d/4" % (m.s.per % 4), f_tit, 44, CARTA, HORIZONTAL_ALIGNMENT_CENTER)
 	_scritta(Rect2(xt, 166, r.end.x - xt - 10, 26), "Giri", f_tit, 20, ORO, HORIZONTAL_ALIGNMENT_CENTER)
@@ -1539,6 +2014,8 @@ func _disegna_destra() -> void:
 	_acciaio(rt)
 	if m.sherlock():
 		_disegna_bombe(rt)
+	elif not m.s.colpo.is_empty():
+		_disegna_colpo(rt)
 	else:
 		_disegna_tesori(rt)
 	# Pianificazioni ed Evento
@@ -1562,6 +2039,124 @@ func _disegna_destra() -> void:
 		_scritta(Rect2(re.position.x - 4, rp.position.y + 4, 78, 24), "Evento", f_tit, 17, ORO, HORIZONTAL_ALIGNMENT_CENTER)
 	else:
 		draw_texture_rect(tex("carte/retro_es" if m.sherlock() else "carte/retro_e"), re, false)
+	_disegna_comandi(Rect2(x, 552, w, size.y - 552 - 8))
+
+## la scheda del Colpo in breve: per ogni riga Lucchetti, carte che servono, Piano dei Criminali e Informazioni dei Detective
+func _disegna_colpo(r: Rect2) -> void:
+	var c: Dictionary = m.s.colpo
+	var x := r.position.x + 10
+	_img("tes/" + c.id, Rect2(x, r.position.y + 8, 96, 84))
+	_scritta(Rect2(x, r.position.y + 94, 96, 22), "%d su 2" % c.pf, f_tit, 20, ORO, HORIZONTAL_ALIGNMENT_CENTER)
+	_bottone(Rect2(x, r.position.y + 116, 96, 28), "Scheda", func(): zoom_img = "colpo_" + c.id; sopra = "zoom", ACCIAIO2, 16)
+	var vede := _vede("C")
+	for j in 2:
+		var q := Rect2(x + 104, r.position.y + 8 + j * 46, r.size.x - 124, 42)
+		_box(q, Color(0.10, 0.12, 0.17), Color(0.36, 0.3, 0.2), 2, 6)
+		for k in int(c.luc[j]):
+			_img("tes/lucchetto", Rect2(q.position + Vector2(4 + k * 22, 6), Vector2(22, 30)))
+		var kx := q.position.x + 74
+		for k in ["V", "G", "P"]:
+			for n in int(Motore.COLPI[c.id].q[j][k]):
+				draw_texture_rect(tex("carte/" + {"V": "verde", "G": "giallo", "P": "viola"}[k]), Rect2(kx, q.position.y + 5, 23, 32), false)
+				kx += 26
+		var pw := (q.end.x - kx - 12) / 2
+		for k in 2:
+			var fatto: bool = (c.pf if k == 0 else c.nf) > j
+			var rr := Rect2(kx + 4 + k * (pw + 4), q.position.y + 5, pw, 32)
+			_box(rr, (Color(0.36, 0.10, 0.10) if k == 0 else Color(0.06, 0.26, 0.36)) if not fatto else Color(0.16, 0.18, 0.2), INCHIOSTRO, 2, 4)
+			_scritta(rr.grow(-4), "fatto" if fatto else (Motore.nome_citta((c.piani if k == 0 else c.info)[j]) if k == 1 or vede else "segreta"), f_tit, 17, CARTA if not fatto else Color(CARTA, 0.5), HORIZONTAL_ALIGNMENT_CENTER)
+	var t := ""
+	if c.pf < 2:
+		t = "A sinistra il Piano dei Criminali, a destra le Informazioni dei Detective."
+	elif c.id == "corona":
+		t = "La Regina è a %s: tappa %d di 9." % [Motore.nome_citta(Motore.TOUR[mini(c.pos, 8)]), c.pos + 1]
+	elif c.id == "lingotti":
+		var tr := m.treno()
+		t = "L'Orient Express è %s: fermata %d di 10 verso Parigi." % ["a " + Motore.nome_citta(tr[0]) if tr.size() == 1 else "fra %s e %s" % [Motore.nome_citta(tr[0]), Motore.nome_citta(tr[1])], c.pos]
+	else:
+		t = "Il braccialetto è a %s." % Motore.nome_citta(c.vero) if vede else "I Criminali sanno in quale castello è il braccialetto."
+	if c.id != "bracciale" and c.gua > 0:
+		t += " Guardie: %d." % c.gua
+	if vede and c.pf == 2:
+		t += " Servono %d carte." % Motore.totale(m.costo_colpo())
+	_paragrafo(Rect2(x + 106, r.position.y + 102, r.size.x - 124, 44), t, f_testo, 19, CARTA)
+
+# ------------------------------------------------------------------ Darkness of Dracula, colonna di destra
+func _disegna_destra_vamp(x: float, w: float) -> void:
+	var s := m.s
+	var r := Rect2(x, 62, w, 180)
+	_acciaio(r)
+	_box(r.grow(-6), Color(0.30, 0.05, 0.07), Color.TRANSPARENT, 0, 6)
+	# Oscurità: tre giri da quattro passi, uno per ogni pezzo della Croce di sangue
+	var c := Vector2(x + 92, 154)
+	draw_arc(c, 60, 0, TAU, 60, Color(0.05, 0.04, 0.06), 26, true)
+	draw_arc(c, 60, 0, TAU, 60, Color(0.35, 0.45, 0.42), 3, true)
+	for k in 4:
+		var p := c + Vector2.from_angle(-PI / 2 + k * TAU / 4) * 60
+		draw_circle(p, 15, Color(0.55, 0.06, 0.08) if k <= int(s.osc) % 4 else Color(0.22, 0.10, 0.12))
+		draw_arc(p, 15, 0, TAU, 24, Color(0.35, 0.45, 0.42), 3, true)
+	var pp := c + Vector2.from_angle(-PI / 2 + (int(s.osc) % 4) * TAU / 4) * 60
+	var pul := 1.0 + 0.06 * sin(_ora() * 4)
+	_img("tes/oscurita", Rect2(pp - Vector2(22, 22) * pul, Vector2(44, 44) * pul))
+	_scritta(Rect2(c + Vector2(-44, -24), Vector2(88, 48)), str(int(s.osc)), f_tit, 44, CARTA, HORIZONTAL_ALIGNMENT_CENTER)
+	# Croce di sangue: si scopre un terzo alla volta
+	var t := tex("tes/croce_sangue")
+	var rc := Rect2(x + 190, 72, 106, 160)
+	draw_texture_rect(t, rc, false, Color(0.32, 0.30, 0.36))
+	for k in mini(3, m.manette()):
+		# prima la base, poi la traversa, poi la cima
+		var f: Array = [[0.62, 1.0], [0.28, 0.62], [0.0, 0.28]][k]
+		draw_texture_rect_region(t, Rect2(rc.position + Vector2(0, rc.size.y * f[0]), Vector2(rc.size.x, rc.size.y * (f[1] - f[0]))), Rect2(0, t.get_height() * f[0], t.get_width(), t.get_height() * (f[1] - f[0])))
+	var xt := x + 308
+	var wt := r.end.x - xt - 14
+	_scritta(Rect2(xt, 72, wt, 26), "Dracula vince con", f_corsivo, 20, Color(CARTA, 0.8))
+	_scritta(Rect2(xt, 96, wt, 28), "Oscurità %d su 12" % s.osc, f_tit, 22, ORO)
+	_scritta(Rect2(xt, 122, wt, 28), "oppure Servi %d/3 e Tane %d/3" % [m.in_gioco("S").size(), s.tane.size()], f_tit, 20, ORO)
+	_scritta(Rect2(xt, 158, wt, 26), "I Cacciatori, finiti gli Eventi", f_corsivo, 20, Color(CARTA, 0.8))
+	draw_texture_rect(tex("carte/retro_v"), Rect2(xt, 186, 32, 46), false)
+	_scritta(Rect2(xt + 42, 186, wt - 42, 46), "ne restano %d" % s.ev.size(), f_tit, 25, CARTA)
+	# Valigia delle Reliquie e Tane
+	var rt := Rect2(x, 248, w, 150)
+	_acciaio(rt)
+	_scritta(Rect2(x + 14, 254, 250, 26), "Valigia delle Reliquie", f_tit, 19, ORO)
+	var i := 0
+	for k in Dati.RELIQUIE:
+		var n: int = s.val.count(k)
+		var q := Rect2(x + 14 + i * 54, 284, 50, 62)
+		draw_texture_rect(tex("tes/r_" + k), q, false, Color.WHITE if n > 0 else Color(0.28, 0.30, 0.36))
+		if n > 1:
+			draw_circle(q.end - Vector2(8, 10), 12, INCHIOSTRO)
+			_scritta(Rect2(q.end - Vector2(20, 22), Vector2(24, 24)), str(n), f_tit, 19, ORO, HORIZONTAL_ALIGNMENT_CENTER)
+		i += 1
+	var diverse := {}
+	for k in s.val:
+		diverse[k] = true
+	_scritta(Rect2(x + 14, 352, 322, 34), "Colpo a segno: %d su 6" % diverse.size(), f_testo, 21, CARTA)
+	_scritta(Rect2(x + 350, 254, w - 364, 26), "Tane", f_tit, 19, ORO)
+	i = 0
+	for k in Dati.TANE:
+		var q := Rect2(x + 346 + i * 72, 282, 68, 56)
+		var su: bool = s.tane.has(k)
+		_img("tes/tana_" + k, q, Color.WHITE if su else Color(0.28, 0.30, 0.36))
+		_paragrafo(Rect2(q.position.x - 2, 340, 72, 50), {"dracula": "+1 Azione di Notte", "servi": "+1 Azione ai Servi", "tiro": "ritira il dado"}[k], f_testo, 15, CARTA if su else Color(CARTA, 0.5), HORIZONTAL_ALIGNMENT_CENTER)
+		i += 1
+	# Pianificazione dei Cacciatori ed Evento
+	var rp := Rect2(x, 404, w, 142)
+	_acciaio(rp)
+	_scritta(Rect2(x + 12, 408, 400, 24), "Pianificazione dei Cacciatori", f_tit, 17, Color(0.45, 0.8, 0.95))
+	for j in 6:
+		var q := Rect2(x + 10 + j * 77, 436, 72, 101)
+		_box(q, Color(0.09, 0.11, 0.15), Color(0.3, 0.34, 0.44), 1, 5)
+		if j < s.pian.D.size():
+			_risorsa(s.pian.D[j], q)
+			_luce_carta(s.pian.D[j], q, "D")
+	var re := Rect2(rp.end.x - 80, rp.position.y + 30, 70, 106)
+	if s.evento != "":
+		draw_texture_rect(tex("carte/" + s.evento), re, false)
+		_zona(re, func(): zoom_img = "carte/" + m.s.evento; sopra = "zoom")
+	else:
+		draw_texture_rect(tex("carte/retro_v"), re, false)
+	_scritta(Rect2(re.position.x - 4, rp.position.y + 4, 78, 24), "Evento", f_tit, 17, ORO, HORIZONTAL_ALIGNMENT_CENTER)
 	_disegna_comandi(Rect2(x, 552, w, size.y - 552 - 8))
 
 func _disegna_tesori(r: Rect2) -> void:
@@ -1692,19 +2287,19 @@ func _comandi_turno(x: float, y: float, w: float, o: Array, fondo: float) -> flo
 	var cri: bool = m.s.fase == "C"
 	var colb := ROSSO if cri else BLU
 	var mie := o
-	if m.s.attivo in ["AG", "SC"]:
+	if m.s.attivo in GRUPPI_PED:
 		# linguette delle pedine
-		var l := m.in_gioco("A" if m.s.attivo == "AG" else "S")
+		var l := m.in_gioco(GRUPPI_PED[m.s.attivo])
 		var u := _unita()
 		var bw := (w - 6 * (l.size() - 1)) / maxf(1, l.size())
 		for i in l.size():
 			var b: String = l[i]
-			var rest: int = 0 if m.pezzo(b).sdr else 2 - m.pezzo(b).un
-			_scelta(Rect2(x + i * (bw + 6), y, bw, 52), "%s %d: %d" % ["Agente" if cri == false else "Scagnozzo", int(b.substr(1)) + 1, rest], b == u, func(): sel_b = b; sel = "", 19)
+			var rest: int = 0 if m.pezzo(b).sdr else m.max_azioni(b) - m.pezzo(b).un
+			_scelta(Rect2(x + i * (bw + 6), y, bw, 52), "%s %d: %d" % ["Servo" if m.vampiro() and b[0] == "S" else NOMI_PED[m.s.attivo], int(b.substr(1)) + 1, rest], b == u, func(): sel_b = b; sel = "", 19)
 		y += 58
-		_scritta(Rect2(x, y, w, 26), "%s, Azioni rimaste %d" % [Motore.nome_citta(m.pezzo(u).c) if u != "" else "", 2 - m.pezzo(u).un if u != "" else 0], f_testo, 21, CARTA)
+		_scritta(Rect2(x, y, w, 26), ("%s%s, Azioni rimaste %d" % [Motore.nome_citta(m.pezzo(u).c), ", Esperto" if m.esperto(u) else "", m.max_azioni(u) - m.pezzo(u).un]) if u != "" else "Nessuna pedina con Azioni da fare", f_testo, 21, CARTA)
 		y += 28
-		mie = o.filter(func(q): return q.get("b", "") == u or q.t == "fine")
+		mie = o.filter(func(q): return q.get("b", "") == u or q.t in ["fine", "chiama"])
 	elif m.in_due():
 		# linguette dei due personaggi: le Azioni sono in comune, si passa dall'uno all'altro quando si vuole
 		var l := m.di_squadra(m.s.fase)
@@ -1713,12 +2308,12 @@ func _comandi_turno(x: float, y: float, w: float, o: Array, fondo: float) -> flo
 			var b := "P%d" % l[i]
 			_scelta(Rect2(x + i * (bw + 6), y, bw, 44), m.nomep(l[i]), b == m.s.attivo, func(): if b != m.s.attivo: _gioca_opz({"t": "cambia", "e": b}), 20)
 		y += 52
-	if sel.begins_with("k:") or sel.begins_with("c:") or sel in ["combatti", "ruba", "bomba", "indaga"]:
+	if sel != "" and not sel.begins_with("dk:") and not sel.begins_with("p:") and sel != "muovi":
 		var l := _filtrate()
 		var nome := ""
 		if sel.begins_with("k:"):
 			var k := sel.substr(2)
-			nome = Descr.carta(k) if Dati.RISORSE.has(k) else Dati.SPECIALI[k][0]
+			nome = m._carta(k) if Dati.RISORSE.has(k) else Dati.SPECIALI[k][0]
 		elif not sel.begins_with("c:"):
 			nome = Descr.NOME_GRUPPO[sel] + ": scegli"
 		else:
@@ -1733,16 +2328,24 @@ func _comandi_turno(x: float, y: float, w: float, o: Array, fondo: float) -> flo
 		return y + 46
 	# bottoni delle Azioni
 	var gruppi := ["muovi", "indaga", "combatti", "pianifica", "pesca", "spesca", "pers", "ruba", "bomba"]
-	if m.s.attivo == "AG":
+	if m.vampiro():
+		gruppi = {"SC": ["muovi", "combatti", "terrore"], "BR": ["muovi", "combatti"]}.get(m.s.attivo, ["muovi", "combatti", "servo", "tana", "pesca", "pers"] if cri else ["muovi", "indaga", "combatti", "pianifica", "pesca", "trova", "spesca", "pers"])
+	elif m.s.attivo == "AG":
 		gruppi = ["muovi", "indaga", "combatti", "pianifica"]
 	elif m.s.attivo == "SC":
 		gruppi = ["muovi", "combatti", "pianifica"]
+	elif not m.s.colpo.is_empty():
+		gruppi = ["muovi", "combatti", "pianifica", "pesca", "spesca", "pers", "piano", "colpo"] if cri else ["muovi", "indaga", "combatti", "pianifica", "pesca", "spesca", "pers", "piano"]
 	elif cri:
 		gruppi.erase("indaga")
 		gruppi.erase("ruba" if m.sherlock() else "bomba")
 	else:
 		gruppi.erase("ruba")
 		gruppi.erase("bomba")
+	# le Azioni delle espansioni compaiono solo quando si possono fare
+	for g in Descr.GRUPPI:
+		if not g in gruppi and not g in ["cambia", "fine"] and mie.any(func(q): return q.t == g):
+			gruppi.append(g)
 	var n := 0
 	var bw := (w - 8) / 2
 	for g in gruppi:
@@ -1750,8 +2353,8 @@ func _comandi_turno(x: float, y: float, w: float, o: Array, fondo: float) -> flo
 		var l := mie.filter(func(q): return q.t == gg)
 		var t: String = Descr.NOME_GRUPPO[g]
 		if g == "pers":
-			t = Dati.PERS[m.pezzo(m.s.attivo).id][3]
-		elif l.size() == 1 and g in ["indaga", "ruba", "bomba"]:
+			t = Descr.dati(m, m.pezzo(m.s.attivo).id)[3]
+		elif l.size() == 1 and not g in ["muovi", "combatti", "pianifica", "pesca", "spesca"]:
 			t = Descr.testo(m, l[0]).get_slice(": ", 1) if ": " in Descr.testo(m, l[0]) else Descr.testo(m, l[0])
 		elif g == "spesca":
 			t = "Azione Speciale (%d)" % m.costo_speciale(m.s.fase)
@@ -1762,11 +2365,20 @@ func _comandi_turno(x: float, y: float, w: float, o: Array, fondo: float) -> flo
 		_bottone(rr, t, func(): _azione(gg, l), colb, 21, acc, (acc and (sel == g or (sel == "" and g == "muovi"))) or (not consiglio.is_empty() and consiglio.t == g))
 		n += 1
 	y += ceili(n / 2.0) * 52
+	if g_indaga_no():
+		_scritta(Rect2(x, y - 4, w, 24), "Qui non si indaga: c'è uno Scagnozzo Esperto", f_corsivo, 19, Color(1, 0.75, 0.4))
+		y += 22
 	if cri and m.s.attivo[0] == "P" and not m.pezzo(m.s.attivo).nas and mie.any(func(q): return q.t == "muovi"):
 		_scelta(Rect2(x, y, w, 38), "Muovendoti resti In Fuga" if resta_fuga else "Muovendoti ti nascondi", resta_fuga, func(): resta_fuga = not resta_fuga, 20)
 		y += 44
 	_bottone(Rect2(x, y, w, 46), "Fine del Turno", func(): _gioca_opz({"t": "fine"}), GRIGIO, 23, true, consiglio.get("t", "") == "fine")
 	return y + 52
+
+func g_indaga_no() -> bool:
+	if m.s.fase != "D" or m.vampiro():
+		return false
+	var b: String = _unita() if m.s.attivo in GRUPPI_PED else m.s.attivo
+	return b != "" and not m.indagabile(m.pezzo(b).c)
 
 func _azione(g: String, l: Array) -> void:
 	if g == "muovi":
@@ -1798,10 +2410,11 @@ func _disegna_mano() -> void:
 	var mio := -1
 	var chi := _chi()
 	for p in _qui(chi):
-		mio = p
-		break
+		if p < m.s.pers.size():
+			mio = p
+			break
 	if mio < 0:
-		for p in ctrl.size():
+		for p in m.s.pers.size():
 			if ctrl[p].tipo == "schermo" and _vede(m.s.pers[p].sq):
 				mio = p
 				break
@@ -1817,7 +2430,9 @@ func _disegna_mano() -> void:
 	var cw := h * 400 / 562
 	var x := r.position.x + 14
 	var l := m.di_squadra(sq)
-	if m.in_due():
+	if l.size() > 2:
+		l = [mio] + l.filter(func(p): return p != mio)
+	elif m.in_due():
 		l = [mio]
 	elif not mio in l.slice(0, 1):
 		l.reverse()
@@ -1826,13 +2441,18 @@ func _disegna_mano() -> void:
 		var di: bool = p == mio
 		var pw := cw if di else cw * 0.62
 		var ph := h if di else h * 0.62
-		var larg := maxf(200.0 if di else 130.0, mano.size() * (pw + 6))
+		var strette := l.size() > 2 and not di   # quattro Cacciatori: le carte dei compagni si sovrappongono
+		var passo_c := pw * 0.5 if strette and mano.size() > 1 else pw + 6
+		var nf := m.ferite(p)
+		var larg := maxf(200.0 if di else 124.0, (mano.size() + nf) * passo_c + (pw * 0.5 if strette else 0.0))
 		_scritta(Rect2(x, r.position.y + 5, larg, 24), ("Mano in comune" if m.in_due() else "Mano di " + Dati.PERS[m.s.pers[p].id][0]), f_tit, 18, ORO if di else Color(CARTA, 0.7))
 		for j in mano.size():
-			var rc := Rect2(x + j * (pw + 6), r.end.y - 8 - ph, pw, ph)
+			var rc := Rect2(x + j * passo_c, r.end.y - 8 - ph, pw, ph)
 			_risorsa(mano[j], rc)
 			_luce_carta(mano[j], rc)
-		if mano.is_empty():
+		for j in nf:
+			draw_texture_rect(tex("carte/ferita"), Rect2(x + (mano.size() + j) * passo_c, r.end.y - 8 - ph, pw, ph), false)
+		if mano.is_empty() and nf == 0:
 			_scritta(Rect2(x, r.position.y + 60, larg, 30), "nessuna carta", f_corsivo, 21, Color(CARTA, 0.5))
 		x += larg + 22
 	var sp: Array = m.s.spec[sq].h
@@ -1840,7 +2460,7 @@ func _disegna_mano() -> void:
 		var sw := h * 400 / 612
 		var posto := r.end.x - x - 14
 		var passo := minf(sw + 6, (posto - sw) / maxf(1, sp.size() - 1)) if sp.size() > 1 else sw
-		_scritta(Rect2(x, r.position.y + 5, maxf(160, posto), 24), "Azioni Speciali della squadra", f_tit, 18, ORO)
+		_scritta(Rect2(x, r.position.y + 5, maxf(160, posto), 24), "Azioni Speciali", f_tit, 18, ORO)
 		for j in sp.size():
 			var rc := Rect2(x + j * passo, r.end.y - 8 - h, sw, h)
 			var k: String = sp[j]
@@ -1890,6 +2510,21 @@ func _disegna_diario() -> void:
 		y += h + 4
 
 # ------------------------------------------------------------------ regolamento
+const CAPITOLI := [["base", "Gioco base"], ["sherlock", "Sherlock Holmes"], ["rf", "Rain & Fog"], ["dracula", "Dracula"]]
+
+func _apri_capitolo(s: String) -> void:
+	for k in Testi.REGOLE.size():
+		if Testi.REGOLE[k].s == s:
+			pagina = k
+			return
+
+## dal tavolo: si apre il capitolo del gioco in corso, o la pagina dove si era rimasti
+func _apri_regole() -> void:
+	sopra = "regole"
+	var cap := "dracula" if m.vampiro() else "sherlock" if m.sherlock() else ("rf" if m.s.rf.values().any(func(x): return (x is String and x != "") or (not x is String and x)) else "base")
+	if pagina == 0 and cap != "base":
+		_apri_capitolo(cap)
+
 func _disegna_regole() -> void:
 	_velo()
 	var r := Rect2(size.x / 2 - 860, 20, 1720, size.y - 40)
@@ -1897,8 +2532,10 @@ func _disegna_regole() -> void:
 	var pp := Testi.REGOLE
 	pagina = clampi(pagina, 0, pp.size() - 1)
 	var p: Dictionary = pp[pagina]
-	_scritta(Rect2(r.position + Vector2(44, 14), Vector2(r.size.x - 360, 62)), p.t, f_tit, 42, ROSSO)
-	_scritta(Rect2(r.end.x - 300, r.position.y + 22, 256, 46), "pagina %d di %d" % [pagina + 1, pp.size()], f_corsivo, 24, GRIGIO, HORIZONTAL_ALIGNMENT_RIGHT)
+	_scritta(Rect2(r.position + Vector2(44, 14), Vector2(r.size.x - 860, 62)), p.t, f_tit, 42, ROSSO)
+	for j in 4:
+		var cap: String = CAPITOLI[j][0]
+		_scelta(Rect2(r.end.x - 800 + j * 190, r.position.y + 18, 182, 50), CAPITOLI[j][1], p.s == cap, func(): _apri_capitolo(cap), 21)
 	var a := Rect2(r.position + Vector2(44, 86), Vector2(r.size.x - 88, r.size.y - 186))
 	if p.has("carte"):
 		var l: Array = p.carte
@@ -1919,9 +2556,13 @@ func _disegna_regole() -> void:
 		for i in cols.size():
 			_paragrafo(Rect2(a.position + Vector2(i * (cw + 44), 0), Vector2(cw, a.size.y)), cols[i], f_testo, 29, INCHIOSTRO)
 	var x := r.position.x + 40
+	var n := 0
 	for k in pp.size():
+		if pp[k].s != p.s:
+			continue
 		var kk := k
-		_scelta(Rect2(x + k * 49, r.end.y - 76, 45, 50), str(k + 1), k == pagina, func(): pagina = kk, 19)
+		n += 1
+		_scelta(Rect2(x + (n - 1) * 60, r.end.y - 78, 55, 52), str(n), k == pagina, func(): pagina = kk, 21)
 	_bottone(Rect2(r.end.x - 560, r.end.y - 80, 165, 56), "Indietro", func(): pagina -= 1, BLU, 24, pagina > 0)
 	_bottone(Rect2(r.end.x - 385, r.end.y - 80, 165, 56), "Avanti", func(): pagina += 1, BLU, 24, pagina < pp.size() - 1)
 	_bottone(Rect2(r.end.x - 210, r.end.y - 80, 165, 56), "Chiudi", func(): sopra = "finale" if schermata == "gioco" and m.s.vince != "" else "", ROSSO, 24)
@@ -1932,9 +2573,11 @@ func _disegna_finale() -> void:
 	var r := Rect2(size / 2 - Vector2(560, 360), Vector2(1120, 720))
 	_carta_vecchia(r)
 	var cv: bool = m.s.vince == "C"
-	_scritta(Rect2(r.position + Vector2(40, 24), Vector2(1040, 76)), ("Moriarty vince!" if m.sherlock() else "Vincono i Criminali!") if cv else "Vincono i Detective!", f_tit, 62, ROSSO if cv else BLU, HORIZONTAL_ALIGNMENT_CENTER)
+	_scritta(Rect2(r.position + Vector2(40, 24), Vector2(1040, 76)), ("Dracula vince!" if m.vampiro() else "Moriarty vince!" if m.sherlock() else "Vincono i Criminali!") if cv else ("Vincono i Cacciatori!" if m.vampiro() else "Vincono gli Agenti!" if m.solo() else "Vincono i Detective!"), f_tit, 62, ROSSO if cv else BLU, HORIZONTAL_ALIGNMENT_CENTER)
 	_paragrafo(Rect2(r.position + Vector2(60, 106), Vector2(1000, 70)), m.s.perche, f_testo, 28, INCHIOSTRO, HORIZONTAL_ALIGNMENT_CENTER)
 	var l := m.di_squadra(m.s.vince)
+	if l.is_empty():
+		_ritratto("agente", Rect2(r.get_center().x - 102, r.position.y + 180, 204, 236))
 	for j in l.size():
 		var id: String = m.s.pers[l[j]].id
 		var q := Rect2(r.get_center().x - l.size() * 110 + j * 220 + 8, r.position.y + 180, 204, 236)
@@ -1944,6 +2587,10 @@ func _disegna_finale() -> void:
 	var y := r.position.y + 466
 	var frasi := ["Round giocati: %d. Giri del Pericolo: %d su %d." % [m.s.round, m.manette(), m.s.meta],
 		("Aree in Tensione: %d su 3." % m.s.tens.size()) if m.sherlock() else ("Tesori rubati: %d su %d." % [m.s.rubati.size(), m.s.meta])]
+	if m.vampiro():
+		frasi = ["Round giocati: %d. Oscurità: %d su 12." % [m.s.round, m.s.osc], "Servi in gioco %d, Tane %d, Eventi rimasti %d." % [m.in_gioco("S").size(), m.s.tane.size(), m.s.ev.size()]]
+	elif not m.s.colpo.is_empty():
+		frasi[1] = "Piani preparati: %d su 2. Informazioni trovate: %d su 2." % [m.s.colpo.pf, m.s.colpo.nf]
 	for i in m.di_squadra("C"):
 		var tac: Array = m.s.pers[i].tac.slice(-9).map(func(c): return Motore.nome_citta(c))
 		frasi.append("Il taccuino di %s: %s%s" % [m.nomep(i), "... " if m.s.pers[i].tac.size() > 9 else "", ", ".join(PackedStringArray(tac))])
@@ -1983,10 +2630,15 @@ func _avvia_replay() -> void:
 				mosse.append({"k": "lampo", "c": e.c, "t": t + 0.3, "x": "Furto!", "col": ORO})
 			"scoperto":
 				mosse.append({"k": "lampo", "c": e.c, "t": t + 0.2, "x": "Scoperto!", "col": ROSSO})
+			"tana", "trovata", "terrore", "piano", "distrutta":
+				if e.c != "":
+					mosse.append({"k": "lampo", "c": e.c, "t": t + 0.1, "x": {"tana": "Una Tana", "trovata": "Reliquia", "terrore": "Terrore", "piano": "Piano" if e.get("sq", "") == "C" else "Informazioni", "distrutta": "Distrutta"}[e.t], "col": ORO})
+			"mare":
+				mosse.append({"k": "via", "b": "P0", "c": "", "t": maxf(t, libero.get("P0", 0.0))})
 			"indaga":
 				mosse.append({"k": "lampo", "c": e.c, "t": t + 0.1, "x": "", "col": CARTA})
 			"dado":
-				mosse.append({"k": "lampo", "c": e.c, "t": t + 0.1, "x": {"colpito": "Colpito", "minaccia": "Minaccia", "mancato": "Mancato"}[e.f], "col": Color(1, 0.6, 0.3)})
+				mosse.append({"k": "lampo", "c": e.c, "t": t + 0.1, "x": _nome_dado(e.f, e.get("ok", false)), "col": Color(1, 0.6, 0.3)})
 			"esplosione":
 				mosse.append({"k": "lampo", "c": e.c, "t": t + 0.1, "x": "ESPLOSIONE", "col": Color(1, 0.5, 0.1)})
 	replay = {"m": mosse, "t": 0.0, "fine": t + 2.0, "vel": 1.0}
@@ -2023,7 +2675,7 @@ func _disegna_replay() -> void:
 		for j in range(1, l.size()):
 			draw_line(_a_schermo(l[j - 1]), _a_schermo(l[j]), Color(COL_SEG[int(b.substr(1)) % 2], 0.15 + 0.7 * j / l.size()), 7 * q, true)
 	for b in p:
-		_pedina(b, _a_schermo(p[b]) + Vector2({"A": -18, "S": 18, "P": 0}[b[0]], 10) * q, q, 0.75 if seg.get(b, false) else 1.0)
+		_pedina(b, _a_schermo(p[b]) + Vector2({"A": -18, "S": 18, "B": -18, "P": 0}[b[0]], 10) * q, q, 0.75 if seg.get(b, false) else 1.0)
 	for e in replay.m:
 		if e.k == "lampo" and t >= e.t and t < e.t + 1.1:
 			var a: float = 1.0 - (t - e.t) / 1.1
@@ -2058,8 +2710,40 @@ func _condizione(q: String) -> bool:
 		return q == "fine"
 	var pronto := _posso() and mostra.is_empty() and strada.is_empty()
 	var dec: String = m.s.dec[0].k if not m.s.dec.is_empty() else ""
-	var mia := "C" if tutorial == "C" else "D"
+	var mia := "C" if tutorial in TUT_C else "D"
+	if q.begins_with("opz:"):
+		return pronto and _opzioni().any(func(o): return o.t == q.substr(4))
 	match q:
+		"carta":
+			return pronto and dec == "" and m.s.attivo != "" and m.s.attivo[0] == "P" and not m.pezzo(m.s.attivo).mano.is_empty()
+		"recluta":
+			return pronto and _opzioni().any(func(o): return o.get("f", "") == "recluta")
+		"indizio_gioco":
+			return pronto and not m.s.ind.map.is_empty()
+		"ferita":
+			return mostra.is_empty() and range(m.s.pers.size()).any(func(i): return m.ferite(i) > 0)
+		"piano_c":
+			return mostra.is_empty() and m.s.colpo.pf >= 1
+		"regina":
+			return mostra.is_empty() and m.s.colpo.pos >= 0
+		"oscurita":
+			return pronto
+		"fase_d":
+			return m.s.fase == "D" and m.s.round >= 1 and _ora() > prossimo - 0.2
+		"round3":
+			return pronto and m.s.round >= 3 and m.s.fase == mia and dec == ""
+		"giorno":
+			return pronto and dec == "" and m.s.mom == "G" and m.s.attivo == "P0"
+		"tana":
+			return mostra.is_empty() and not m.s.tane.is_empty()
+		"servo":
+			return mostra.is_empty() and not m.in_gioco("S").is_empty()
+		"reliquia":
+			return pronto and not m.s.rel.is_empty()
+		"morso":
+			return mostra.is_empty() and m.di_squadra("D").any(func(i): return m.s.pers[i].morsi > 0)
+		"speciale_w":
+			return pronto and dec == "" and m.s.attivo == "P0" and not m.s.spec.C.h.is_empty()
 		"subito":
 			return true
 		"posiziona":
@@ -2071,7 +2755,7 @@ func _condizione(q: String) -> bool:
 		"scegli_elemento":
 			return pronto and dec == "" and m.s.attivo == "" and m.s.fase == mia
 		"gruppo":
-			return pronto and dec == "" and m.s.attivo in ["AG", "SC"]
+			return pronto and dec == "" and m.s.attivo in GRUPPI_PED
 		"turno":
 			return pronto and dec == "" and m.s.attivo != "" and m.s.attivo[0] == "P"
 		"turno2":
@@ -2146,8 +2830,8 @@ func _disegna_tutorial() -> void:
 		p.x = size.x - w - 12
 	var r := Rect2(p, Vector2(w, h))
 	_carta_vecchia(r)
-	_ritratto("zoltan" if tutorial == "C" else "zack", Rect2(r.position + Vector2(16, 18), Vector2(134, 168)))
-	_scritta(Rect2(r.position + Vector2(166, 12), Vector2(w - 186, 44)), tut.t, f_tit, 31, ROSSO if tutorial == "C" else BLU)
+	_ritratto(TUT_CHI.get(tutorial, "zack"), Rect2(r.position + Vector2(16, 18), Vector2(134, 168)))
+	_scritta(Rect2(r.position + Vector2(166, 12), Vector2(w - 186, 44)), tut.t, f_tit, 31, ROSSO if tutorial in TUT_C else BLU)
 	draw_multiline_string(f_testo, r.position + Vector2(166, 60 + f_testo.get_ascent(23)), tut.x, HORIZONTAL_ALIGNMENT_LEFT, w - 186, 23, -1, INCHIOSTRO)
 	var id: String = tut.id
 	_bottone(Rect2(r.end.x - 226, r.end.y - 62, 208, 48), "Ho capito", func(): tut_visti[id] = true; tut = {}; prossimo = maxf(prossimo, _ora() + 0.3), VERDE, 24)
