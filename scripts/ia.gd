@@ -8,9 +8,12 @@ extends RefCounted
 static var MOSSE := {}             # città -> {città: quante Azioni Muovere servono}
 static var RUMORE := {"facile": 3.2, "normale": 0.7, "esperto": 0.0}
 
+static var _con_castello := false
 static func _prepara() -> void:
-	if not MOSSE.is_empty():
+	if not MOSSE.is_empty() and _con_castello == Motore.castello:
 		return
+	MOSSE = {}
+	_con_castello = Motore.castello
 	var m := Motore.new()
 	m.s = {"neve": false, "pioggia": "", "diff": false, "tens": []}
 	var un := {}
@@ -38,6 +41,8 @@ static func scegli(m: Motore, liv := "normale", rng: RandomNumberGenerator = nul
 		return {}
 	if o.size() == 1:
 		return o[0]
+	if m.vampiro():
+		return IAV.scegli(m, o, liv, rng)
 	var rum: float = RUMORE.get(liv, 0.7)
 	var v: Array
 	if not m.s.dec.is_empty():
@@ -62,6 +67,8 @@ static func scegli(m: Motore, liv := "normale", rng: RandomNumberGenerator = nul
 		v = _voti_det(m, o, liv)
 	else:
 		v = _voti_crim(m, o, liv)
+		if m.solo() and liv != "facile":
+			v = _prevedi(m, o, v, rng, 5 if liv == "normale" else 8)
 	var meglio := 0
 	var mv := -1e9
 	for i in o.size():
@@ -71,6 +78,53 @@ static func scegli(m: Motore, liv := "normale", rng: RandomNumberGenerator = nul
 			meglio = i
 	return o[meglio]
 
+## solitario: gli Agenti seguono uno schema, quindi si prova in anticipo la loro Fase dopo le mosse più promettenti
+static var PREV := {"k": 0.9, "per": 1.5}
+static func _prevedi(m: Motore, o: Array, v: Array, rng: RandomNumberGenerator, prove: int) -> Array:
+	var idx := range(o.size())
+	idx.sort_custom(func(a, b): return v[a] > v[b])
+	var scelti := idx.slice(0, 9)
+	for i in scelti:
+		if o[i].t in ["colpo", "ruba"] and v[i] >= 90.0:
+			return v
+	var r := []
+	r.resize(o.size())
+	r.fill(-1e6)
+	for i in scelti:
+		var tot := 0.0
+		for g in prove:
+			var q := m.copia()
+			q.s.diario = []
+			q.rng.seed = rng.randi()
+			q.esegui(o[i])
+			var giri := 0
+			var fase: int = q.s.round
+			while q.s.vince == "" and q.s.round == fase and giri < 300:
+				giri += 1
+				q.eventi = []
+				var l := q.opzioni()
+				if q.s.dec.is_empty() and q.s.attivo != "":
+					q.esegui({"t": "fine"})
+				else:
+					q.esegui(l[0] if l.size() < 2 else l[rng.randi() % l.size()])
+			tot += _stato_solo(q)
+		r[i] = PREV.k * clampf(v[i], -20.0, 20.0) + tot / prove
+	return r
+
+static func _stato_solo(m: Motore) -> float:
+	if m.s.vince != "":
+		return 60.0 if m.s.vince == "C" else -40.0
+	var mancano: int = 4 * m.s.meta - m.s.per
+	var w: float = 11.0 * m.s.rubati.size() - PREV.per * m.s.per - (10.0 / mancano)
+	for p in m.di_squadra("C"):
+		var z: Dictionary = m.s.pers[p]
+		w += 0.5 * z.mano.size() - (2.5 if not z.nas else 0.0)
+		var mn := 9.0
+		for t in m.mete():
+			mn = minf(mn, _quanto(m, p, t))
+		w -= 1.1 * mn
+	return w
+
 static func _ordine(m: Motore, e: String) -> float:
 	if e == "AG":
 		return 5.0       # prima gli Agenti, che scoprono tracce per i Detective
@@ -78,11 +132,18 @@ static func _ordine(m: Motore, e: String) -> float:
 		return 5.0       # prima gli Scagnozzi, che liberano la strada
 	var p := int(e.substr(1))
 	if m.s.pers[p].sq == "C":
-		for t in m.s.tes:
+		for t in _mete(m):
 			if t.c == m.s.pers[p].c and m.s.pers[p].nas and Motore.basta(m.s.pers[p].mano, m.costo(t)):
 				return 8.0
 		return 2.0
 	return 3.0 + (0.0 if _caldo(m).is_empty() else _max(_caldo(m), m.s.pers[p].c))
+
+## Tesori, Piani o Colpo a cui puntano i Criminali; la Regina si sposta: conta anche la sua prossima tappa
+static func _mete(m: Motore) -> Array:
+	var r := m.mete()
+	if m.s.rf.colpo == "corona" and m.s.colpo.pf == 2 and m.s.colpo.pos + 1 < Motore.TOUR.size():
+		r.append({"c": Motore.TOUR[m.s.colpo.pos + 1], "q": m.costo_colpo(), "id": "dopo", "l": 0})
+	return r
 
 static func _max(h: Dictionary, c: String) -> float:
 	return h.get(c, 0.0)
@@ -145,12 +206,19 @@ static func _voto_luogo(m: Motore, b: String, c: String, h: Dictionary, presi: D
 		if not m.s.pers[i].nas and m.s.pers[i].c != "":
 			w += 1.4 / (1.0 + Motore.dist(c, m.s.pers[i].c))
 	w += 0.03 * Motore.VIC[c].size()
+	if b[0] == "P":
+		if not m.s.colpo.is_empty() and m.s.colpo.nf < 2:
+			w += (3.0 if _mancano(z.mano, m.costo_piano("D")) == 0 else 1.4) / (1.0 + Motore.dist(c, m.s.colpo.info[m.s.colpo.nf]))
+		for x in m.s.ind.map:
+			w += (2.6 if _mancano(z.mano, m.costo_indizio(x)) == 0 else 1.2) / (1.0 + Motore.dist(c, x.c))
 	memo[ch] = w
 	return w
 
 static func _voto_botta(m: Motore, x: String) -> float:
 	if x[0] != "P":
 		return 1.7
+	if m.esperto(x):
+		return 2.4
 	var mano: int = m.s.pers[int(x.substr(1))].mano.size()
 	return 2.6 + 1.1 * maxi(0, 2 - mano) + 0.2 * mano
 
@@ -177,7 +245,26 @@ static func _voto_det(m: Motore, x: Dictionary, h: Dictionary, presi: Dictionary
 			var w: float = 1.1 - 0.15 * z.mano.size()
 			if Motore.colore_carta(x.k) == "P" and not h.is_empty():
 				w += 0.5
-			return w + 2.0 * h.get(x.k, 0.0)
+			return w + 2.0 * h.get(x.k, 0.0) + 0.8 * _serve_det(m, z.mano, x.k)
+		"info":
+			return 7.0
+		"piano":
+			return 7.0
+		"trova":
+			return 6.0
+		"indizio":
+			return 1.3 if m.s.round <= 6 and m.s.ind.map.is_empty() else 0.05
+		"cura":
+			return 0.7 + 0.35 * m.ferite(int(b.substr(1)))
+		"blocco":
+			return 0.5 + 1.6 * _intorno(h, x.c) / (1.0 + m.s.blocchi.size())
+		"promuovi":
+			return 0.95
+		"chiama":
+			return 1.6 + 8.0 * h.get(x.c, 0.0) + 1.5 * _intorno(h, x.c)
+		"spostaind":
+			var mn := func(c: String) -> float: return m.di_squadra("D").map(func(p): return Motore.dist(m.s.pers[p].c, c)).min()
+			return 0.7 * (mn.call(z.c) - mn.call(x.c))
 		"gioca":
 			match x.f:
 				"carrozza":
@@ -189,6 +276,8 @@ static func _voto_det(m: Motore, x: Dictionary, h: Dictionary, presi: Dictionary
 					if "AG" in m.s.fatti:
 						return -0.5 + 0.8 * (_intorno(h, x.c) - _intorno(h, m.pezzo(x.x).c))
 					return -0.6 + 5.0 * (h.get(x.c, 0.0) - h.get(m.pezzo(x.x).c, 0.0))
+				"recluta":
+					return 0.9 - _serve_det(m, z.mano, "")
 				"citta":
 					var w := 0.9 + 1.5 * _intorno(h, x.c)
 					if not "AG" in m.s.fatti:
@@ -200,6 +289,18 @@ static func _voto_det(m: Motore, x: Dictionary, h: Dictionary, presi: Dictionary
 			return _voto_speciale_det(m, x.k, int(b.substr(1)), h)
 		"pers":
 			return _voto_pers_det(m, int(b.substr(1)), h)
+	return 0.0
+
+## quanto manca ai Detective per l'Informazione del Colpo o per l'Indizio, e se questa carta aiuta
+static func _serve_det(m: Motore, mano: Array, k: String) -> float:
+	var l := []
+	if not m.s.colpo.is_empty() and m.s.colpo.nf < 2:
+		l.append(m.costo_piano("D"))
+	for x in m.s.ind.map:
+		l.append(m.costo_indizio(x))
+	for q in l:
+		if k == "" and _mancano(mano, q) > 0 or k != "" and _mancano(mano + [k], q) < _mancano(mano, q):
+			return 1.0
 	return 0.0
 
 static func _incertezza(m: Motore) -> int:
@@ -295,6 +396,19 @@ static func _voto_pers_det(m: Motore, p: int, h: Dictionary) -> float:
 			return 10.0 * mx - 0.8
 		"irene":
 			return 1.5 - 0.15 * z.mano.size()
+		"helsing":
+			var q: String = m.s.pers[m.compagno(p)].c
+			var mx := 0.0
+			for c in Motore.VIC[q]:
+				mx = maxf(mx, h.get(c, 0.0) - h.get(q, 0.0))
+			return 6.0 * mx - 0.6
+		"seward":
+			return 1.4
+		"mina":
+			var q := _massa_area(m, Motore.area(z.c))
+			return 8.0 * q * (1.0 - q) - 0.8 if _incertezza(m) > 4 else -1.0
+		"holmwood":
+			return 0.5
 		"naira", "zoltan":
 			return -0.2
 	return 0.0
@@ -311,8 +425,7 @@ static func _obiettivi(m: Motore, p: int) -> Array:
 			if not Motore.area(k) in m.s.tens and Motore.area(k) != ab:
 				r.append({"c": k, "q": {"V": 0, "G": 0, "P": 0, "x": mini(4, luc) + 1}})
 		return r
-	for t in m.s.tes:
-		r.append({"c": t.c, "q": m.costo(t), "id": t.id, "l": t.l})
+	r = _mete(m)
 	var q := m.compagno(p)
 	if q >= 0 and r.size() == 2 and m.s.pers[q].c != "":
 		# chi è più vicino (contando anche le carte) prende il suo
@@ -330,8 +443,7 @@ static func _ob_carte(m: Motore, p: int) -> Array:
 	for q in m.di_squadra("C"):
 		if m.s.pers[q].c == "":
 			continue
-		for t in m.s.tes:
-			var ob := {"c": t.c, "q": m.costo(t), "id": t.id, "l": t.l}
+		for ob in _mete(m):
 			var w := _quanto(m, q, ob)
 			if w < mn:
 				mn = w
@@ -472,6 +584,12 @@ static func _voto_crim(m: Motore, x: Dictionary, p: int, z: Dictionary, ob: Arra
 			# senza più il Muovere si resta scoperti: conviene solo se aspettare è rischioso
 			var rischio := _trovato(z.c, _marginale(m.s.cred[str(p)]), port, maxf(1.0, m.pedine("D").size()))
 			return 3.0 + 12.0 * rischio + (6.0 if 4 * m.s.meta - m.s.per <= 4 and 4 * m.s.meta - m.s.per > 2 else 0.0)
+		"colpo":
+			return 100.0
+		"piano":
+			return 30.0 if not "muovi" in z.us or not z.nas else 12.0
+		"cura":
+			return 0.6 + 0.5 * m.ferite(p) + (1.5 if serve > 0 and m.pieno(p) else 0.0)
 		"bomba":
 			if x.m == "esplodi":
 				return 40.0 if not Motore.area(x.c) in m.s.tens else 0.5
@@ -507,6 +625,8 @@ static func _voto_crim(m: Motore, x: Dictionary, p: int, z: Dictionary, ob: Arra
 						elif da > 1 and dopo <= 1:
 							w -= 2.0
 					return w
+				"recluta":
+					return 0.8 - (1.0 if serve > 0 else 0.0)
 				"citta":
 					var w := 1.1 - (1.3 if serve > 0 or _utile(m, p, x.k, ob) > 0.6 else 0.0)
 					for y in m.pedine("D"):
@@ -609,6 +729,16 @@ static func _voto_pers_crim(m: Motore, p: int, ob: Array, serve: int) -> float:
 			return -0.2
 		"zack":
 			return -0.5
+		"holmwood":
+			return 0.6 if serve > 1 else 0.0
+		"dracula":
+			var arr := m.arrivi("P%d" % p, false, true)
+			var d := _dopo_mossa(m, p, null)
+			var mx := -1e9
+			for c in arr:
+				if not arr[c].a.is_empty() or not z.nas:
+					mx = maxf(mx, _valore_posto(m, p, c, ob, d, _portata(m)))
+			return mx - 3.0 if z.nas else 1.2 - (1.5 if serve > 0 else 0.0)
 		"moriarty":
 			return 0.4 if z.mano.size() >= 4 else -0.4
 	return 0.0
@@ -617,6 +747,13 @@ static func _voto_scagnozzo(m: Motore, x: Dictionary) -> float:
 	match x.t:
 		"fine":
 			return 0.0
+		"chiama":
+			return 1.2 if not m.s.pian.C.is_empty() and m.s.pian.C.size() >= 2 else 0.3
+		"promuovi":
+			return 0.7
+		"spostaind":
+			var mn := func(c: String) -> float: return m.di_squadra("D").map(func(p): return Motore.dist(m.s.pers[p].c, c)).min()
+			return 0.9 * (mn.call(x.c) - mn.call(m.pezzo(x.b).c))
 		"pianifica":
 			return 0.9 if m.s.pian.C.size() < 3 else 0.1
 		"combatti":
@@ -642,7 +779,7 @@ static func _voto_scagnozzo(m: Motore, x: Dictionary) -> float:
 static func _fastidio(m: Motore, b: String) -> float:
 	var c: String = m.pezzo(b).c
 	var w := 0.5 if b[0] == "A" else 0.1
-	for t in m.s.tes:
+	for t in m.mete():
 		if Motore.dist(c, t.c) <= 1:
 			w += 1.0
 	for i in m.di_squadra("C"):
@@ -685,11 +822,39 @@ static func _voto_dec(m: Motore, d: Dictionary, x: Dictionary, h: Dictionary, rn
 				for y in m.pedine("D"):
 					w -= 0.8 if MOSSE[m.pezzo(y).c][x.c] <= 1 else 0.0
 			return w
-		"tesoro":
+		"tesoro", "castello", "sblocca":
 			return rng.randf()
+		"guardia":
+			return rng.randf() - float(m.s.colpo.gcast.get(x.c, 0))
+		"indizio":
+			return m.di_squadra("D").map(func(p): return Motore.dist(m.s.pers[p].c, x.c)).min() + rng.randf()
+		"via":
+			if x.c == "":
+				return 0.0
+			return 1.0 + _fastidio(m, x.b) + (0.5 if m.esperto(x.b) else 0.0)
+		"treno":
+			var prima: int = m.s.colpo.pos
+			m.s.colpo.pos = int(x.pos)
+			var mn := 9.0
+			for t in m.mete():
+				for p in m.di_squadra("C"):
+					mn = minf(mn, _quanto(m, p, t))
+			m.s.colpo.pos = prima
+			# senza fretta: ogni passo avvicina Parigi; all'ultima fermata si perde
+			return -mn - 0.5 * int(x.n) - (50.0 if int(x.pos) >= 10 else 0.0)
+		"medico":
+			return 2.0 - 0.3 * m.s.pers[int(x.q)].mano.size() if x.has("q") else 1.0
+		"risorse":
+			if no:
+				return 0.0
+			return 0.6 if x.m == "pianifica" else _valore_carta(m, d.p, x.k)
+		"ritira":
+			return 0.0 if no else 1.4 - _valore_carta(m, d.p, x.k)
+		"allerta":
+			return 0.0 if no else (2.5 if d.f == "colpito" else 0.6) - _valore_carta(m, d.p, x.k)
 		"nascondi":
 			var mn := 9
-			for t in m.s.tes:
+			for t in m.mete():
 				mn = mini(mn, MOSSE[x.c][t.c])
 			return -absf(mn - 2) + rng.randf() * 1.2
 		"lucchetto":
@@ -719,7 +884,7 @@ static func _voto_dec(m: Motore, d: Dictionary, x: Dictionary, h: Dictionary, rn
 			if Motore.VIC.has(x.c):
 				if d.sq == "C" and m.squadra(d.b) == "D":
 					var w := 0.0
-					for t in m.s.tes:
+					for t in m.mete():
 						w += minf(3.0, Motore.dist(x.c, t.c))
 					for p in m.di_squadra("C"):
 						w += 0.7 * minf(4.0, MOSSE[x.c][m.s.pers[p].c])
@@ -796,7 +961,7 @@ static func _voto_dec(m: Motore, d: Dictionary, x: Dictionary, h: Dictionary, rn
 			var mn := 9.0
 			for p in m.di_squadra("C"):
 				mn = minf(mn, Motore.dist(x.c, m.s.pers[p].c))
-			for t in m.s.tes:
+			for t in m.mete():
 				mn = minf(mn, Motore.dist(x.c, t.c) + 1.0)
 			return mn
 		"dichiara":
@@ -853,6 +1018,6 @@ static func _lontano_da_noi(m: Motore, c: String) -> float:
 	var w := 0.0
 	for p in m.di_squadra("C"):
 		w += minf(3.0, MOSSE[c][m.s.pers[p].c])
-	for t in m.s.tes:
+	for t in m.mete():
 		w += 1.5 * minf(2.0, Motore.dist(c, t.c))
 	return w

@@ -42,6 +42,14 @@ PERS={
 'lestrade':['Lestrade','Ispettore di polizia','D','Indagare a caso','Scarta 1 carta per indagare nella Città che indica.'],
 'irene':['Irene Adler','Cantante lirica','DC','Doppio gioco','Prendi 1 carta Risorse dalla Pianificazione avversaria.'],
 'moriarty':['Moriarty','Professore','C','Depistaggio','Scarta 1 carta Supporto (viola) per muovere 1 Detective in 1 Città collegata.'],
+# dal retro delle schede di Darkness of Dracula: si usano nel gioco base
+'helsing':['Van Helsing','Cacciatore di vampiri','D','Coordinazione','Scarta 1 carta Carrozza (verde) per muovere l\'altro Detective in una Città collegata.'],
+'seward':['Dr. Seward','Medico','D','Trattamento medico','Fai pescare 2 carte al Detective nella tua Città, oppure fai pianificare 2 carte a un Agente nella tua Città.'],
+'mina':['Mina Murray','Sensitiva','D','Sensitiva','Scarta 2 carte e indica 1 Criminale: deve dirti se si trova nella tua stessa Area.'],
+'harker':['Jonathan Harker','Avvocato','DC','In allerta','Non è un\'Azione. Scarta 1 carta per annullare il dado di un avversario che combatte nella tua Città.'],
+'holmwood':['Sir Arthur Holmwood','Lord inglese','DC','Risorse illimitate','Scarta 1 carta per Pianificare 2 volte: ogni volta metti o prendi una carta della Pianificazione.'],
+'quincey':['Quincey P. Morris','Texano','DC','Mira infallibile','Non è un\'Azione. Scarta 1 carta per ritirare il dado quando fai l\'Azione Combattere.'],
+'dracula':['Dracula','Conte','C','Nebbia','Scarta 1 carta per fare la tua Azione Muovere senza Avvistamenti.'],
 }
 TES={'bracciale':['Il braccialetto di Cleopatra',{'V':1,'P':1}],'lingotti':["I lingotti dell'Orient Express",{'V':1,'G':1}],'occhio':["L'Occhio del Tramonto",{'P':1,'G':1}],'spada':['La spada di Napoleone',{'X':3}],'corona':['La corona della Regina',{'V':2}]}
 SPEC={ # titolo, descrizione breve, condizione In Fuga
@@ -105,8 +113,66 @@ s22|La distinzione|Ogni squadra scarta 1 carta dalla propria Pianificazione.
 s23|Cose insignificanti|Moriarty, se è in un'Area in Tensione, può muoversi di 1 Città.
 s24|Violino|Si riempiono entrambe le Pianificazioni.
 s25|Investigazione|Tutti i giocatori pescano 1 carta.''')
+# ---------------------------------------------------------------- Darkness of Dracula
+DPERS={ # nome, ruolo, partenza, Abilità, testo
+'dracula':['Dracula','Il Conte','','I poteri del vampiro','Scarta 2 carte Dracula (rosse) per pescare 1 carta Azione Speciale.'],
+'helsing':['Van Helsing','Esperto di vampiri','amsterdam','Coordinamento','Scarta 1 carta Dracula (rossa) per muovere 1 Cacciatore in una Città collegata.'],
+'harker':['Jonathan Harker','Avvocato','budapest','In allerta','Non è un\'Azione. Scarta 1 carta Dracula (rossa) per annullare il dado di un avversario nella tua Città.'],
+'mina':['Mina Murray','Legata al Conte','caso','Sentire il vampiro','Scarta 1 carta Dracula (rossa): Dracula deve dirti se si trova nella tua stessa Area.'],
+'seward':['Dr. Seward','Direttore del manicomio','londra','Trasfusione attenta','Scarta 1 carta Dracula (rossa) per togliere tutti i Morsi a te e ai Cacciatori nella tua Città.'],
+'quincey':['Quincey P. Morris','Texano','scelta','Mira infallibile','Non è un\'Azione. Scarta 1 carta Dracula (rossa): contro un Brigante scegli il risultato, contro Dracula e i Servi ritiri il dado.'],
+'holmwood':['Sir Arthur Holmwood','Lord inglese','scelta','Risorse illimitate','Scarta 1 carta Dracula (rossa) per Pianificare 2 volte.'],
+}
+SPEC.update({
+'x45':['Ostia consacrata','Metti l\'Ostia nella tua Città: in quell\'Area niente Tane, e quelle che ci sono si eliminano.',0],
+'x46':['Croce santa','Metti la Croce nella tua Città: in quell\'Area niente Servi, e quelli che ci sono si eliminano.',0],
+'x47':['Libro sul vampirismo','Cerca in tutte le Città collegate alla tua.',0],
+'x48':['Tracce fresche','Dracula dichiara una Città collegata alla sua.',0],
+'x49':['Intuizione','Indica un\'Area: Dracula dice se è lì.',0],
+'x50':['Fiato sul collo','Dracula indica il Cacciatore più vicino a lui.',0],
+'x51':['Tracce passate','Dracula dice se si trova nella tua Area.',0],
+'x52':['Aree presidiate','Dracula dice se è nell\'Area di un Cacciatore, e quale.',0],
+'x53':['Trasporto','I Briganti ti portano in una Tana a scelta: se sei In Fuga, ti nascondi.',0],
+'x54':['Pipistrelli','Se sei In Fuga, fai un\'Azione Muovere in più.',1],
+'x55':['Nave','Da una Città Porto vai in mare: nel prossimo Turno sbarchi, In Fuga, in un Porto a scelta.',0],
+'x56':['Inganno','Se sei In Fuga, spostati in una Città con una Tana.',1],
+'x57':['Topi','Muovi tutti i Cacciatori della tua Area in una Città collegata a tua scelta.',0],
+'x58':['Vampirismo','Muovi tutti i Cacciatori con almeno 1 Morso in una Città collegata.',0],
+'x59':['Lupo','Se sei In Fuga, muovi di 2 Città collegate, su qualsiasi strada.',1],
+'x60':['Carrozza oscurata','Fai l\'Azione Muovere, anche se è Giorno.',0],
+})
+EV.update(ev('''v61|L'ultima goccia|1 Cacciatore può muovere in una Città collegata.
+v62|Brividi|Un Cacciatore può muovere di 1 Città per avvicinarsi a una Tana.
+v63|Riflessi|Un Servo può muovere di 1 Città per avvicinarsi a una Reliquia.
+v64|Il castello|Un Servo può muovere in una Città collegata.
+v65|Transilvania|Per ogni Servo in gioco Dracula pesca 1 carta.
+v66|Doni|Un Cacciatore può muovere di 1 Città per avvicinarsi a un Servo.
+v67|Un tipo strano|Per ogni Tana in gioco Dracula pesca 1 carta.
+v68|Maestro|Dracula può muovere di 1 Città un Cacciatore che è nell'Area di una Tana o di un Servo.
+v69|Giumenta|Un Cacciatore può muovere di 1 Città per avvicinarsi a una Reliquia.
+v70|Il mistero di Hampstead|Un Servo può muovere di 1 Città per avvicinarsi a una Tana.
+v71|Le spose di Dracula|Ogni Cacciatore scarta 1 carta per ogni segnalino Morso che ha.
+v72|Fede|I Cacciatori mettono in gioco 1 Reliquia in una Città delle carte in Pianificazione.
+v73|Ostie|Entra in gioco 1 Reliquia ad Amsterdam.
+v74|Demoni|Entra in gioco 1 Reliquia a Budapest.
+v75|Mosche|Dracula può eliminare 1 Reliquia nell'Area di una Tana o di un Servo.
+v76|Canini|Dracula pesca 1 carta.
+v77|Sigilli|I Cacciatori possono muovere 1 Reliquia in una Città collegata.
+v78|Non morta|I Cacciatori mettono 1 carta nella Pianificazione, se possibile.
+v79|Giovinezza|I Cacciatori scartano 1 carta dalla Pianificazione.
+v80|Lupo|Un Servo può muovere di 1 Città per avvicinarsi a un Cacciatore.
+v81|Lucertola|Dracula pesca 1 carta.
+v82|Occhi rossi|Dracula pesca 1 carta.
+v83|Ululati|Dracula pesca 1 carta.
+v84|Paletti|Dracula e i Cacciatori pescano 1 carta Azione Speciale.
+v85|Trasfusione|I Cacciatori mettono 1 carta nella Pianificazione, se possibile.'''))
+RELIQUIE={'acqua':"l'Acqua santa",'croce':'la Croce santa','specchio':'lo Specchio','aglio':"l'Aglio",'paletto':'il Paletto di frassino','ostia':"l'Ostia consacrata"}
+TANE={'dracula':'Tana di Dracula: +1 Azione di Notte','servi':'Tana dei Servi: +1 Azione ai Servi','tiro':'Tana del dado: Dracula e i Servi possono ritirare'}
+PORTI='dublino edimburgo plymouth lisbona bordeaux oslo amsterdam londra calais copenaghen stoccolma helsinki riga barcellona marsiglia palermo atene venezia sarajevo istanbul odessa'.split()
+OSPEDALI='madrid parigi roma mosca budapest'.split()
+CASTELLO={'n':'Castello di Dracula','x':1624,'y':812,'a':''}
 MESC=['e55','e62','e67','e72','s5','s14','s18','s22','s25']
-D=dict(AREE=AREE,CITTA=citta,STRADE=S,RISORSE=RIS,PERS=PERS,TESORI=TES,SPECIALI=SPEC,EVENTI=EV,RIMESCOLA=MESC)
+D=dict(AREE=AREE,CITTA=citta,STRADE=S,RISORSE=RIS,PERS=PERS,TESORI=TES,SPECIALI=SPEC,EVENTI=EV,RIMESCOLA=MESC,DPERS=DPERS,RELIQUIE=RELIQUIE,TANE=TANE,PORTI=PORTI,OSPEDALI=OSPEDALI,CASTELLO=CASTELLO)
 with open(R+'/scripts/dati.gd','w') as f:
     f.write('class_name Dati\nextends RefCounted\n## Dati del gioco. File generato da tools/dati.py: non modificarlo a mano.\n\n')
     for k,v in D.items(): f.write(f'const {k} = {json.dumps(v,ensure_ascii=False)}\n')
