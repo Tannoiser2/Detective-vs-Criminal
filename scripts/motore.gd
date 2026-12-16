@@ -96,7 +96,10 @@ func nuova(cfg: Dictionary) -> void:
 		"due": bool(cfg.get("due", false)) and not sh, "camb": false,
 		"tens": [], "bomba": "", "bcred": {}, "luc": 3, "esplose": [], "diario": [], "n": 0, "tracce": [],
 	}
-	var rf: Dictionary = {} if sh else cfg.get("rf", {})
+	var rf: Dictionary = cfg.get("rf", {})
+	if sh:
+		# Fan Made: con Sherlock Holmes si possono usare solo Esperti e Ferite
+		rf = {"esp": rf.get("esp", false), "fer": rf.get("fer", false)}
 	var ns := int(rf.get("solo", 0))
 	s["rf"] = {"esp": bool(rf.get("esp", false)) or bool(rf.get("sei", false)), "sei": bool(rf.get("sei", false)), "fer": bool(rf.get("fer", false)),
 		"ind": bool(rf.get("ind", false)), "colpo": str(rf.get("colpo", "")), "solo": ns}

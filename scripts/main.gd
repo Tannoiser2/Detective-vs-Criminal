@@ -239,8 +239,13 @@ func _cambia_due(si: bool) -> void:
 
 ## cambiano i posti a tavola: quinto e sesto giocatore, oppure solo i due Criminali del solitario
 func _cambia_moduli() -> void:
-	if rf.solo > 0 or rf.sei:
+	if variante == "base" and (rf.solo > 0 or rf.sei):
 		due = false
+	# i posti si rifanno solo se cambiano: accendere le Ferite non deve toccare i personaggi già scelti
+	var voluti := [variante == "base" and rf.solo > 0, variante == "base" and rf.solo == 0 and rf.sei]
+	if voluti == [not ruoli.any(func(r): return r.sq == "D"), ruoli.any(func(r): return r.id == "agente")]:
+		_pubblica()
+		return
 	var mia := "D"
 	for r in ruoli:
 		if r.tipo == "schermo":
@@ -249,6 +254,8 @@ func _cambia_moduli() -> void:
 	_pubblica()
 
 func _usa_rf() -> bool:
+	if variante == "sherlock":
+		return rf.esp or rf.fer
 	return variante == "base" and (rf.esp or rf.sei or rf.fer or rf.ind or rf.colpo != "" or rf.solo > 0)
 
 ## Giorno o Notte: due Cacciatori per parte, quindi si scambia con un altro
@@ -1199,23 +1206,27 @@ func _disegna_menu() -> void:
 	draw_texture_rect(tex("legno"), Rect2(Vector2.ZERO, size), false, Color(0.45, 0.48, 0.6))
 	# copertina
 	var rc := Rect2(o + Vector2(40, 40), Vector2(560, 637))
+	if salvata != null:   # posto per «Riprendi la partita»
+		rc = Rect2(o + Vector2(75, 40), Vector2(490, 557))
 	draw_rect(rc.grow(5), Color(0.04, 0.05, 0.08))
 	draw_texture_rect(tex("copertina"), rc, false)
-	var y := o.y + 712
 	if salvata != null:
-		_bottone(Rect2(o.x + 40, y, 560, 66), "Riprendi la partita", _riprendi, VERDE, 30)
-		y += 76
-	_bottone(Rect2(o.x + 40, y, 275, 62), "Tutorial: Detective", func(): _inizia_tutorial("D"), BLU, 25)
-	_bottone(Rect2(o.x + 325, y, 275, 62), "Tutorial: Criminali", func(): _inizia_tutorial("C"), ROSSO, 25)
-	y += 70
-	var altri := [["2", "In due", ORO.darkened(0.45)], ["R", "Rain & Fog", Color(0.08, 0.42, 0.40)], ["S", "Solitario", Color(0.08, 0.42, 0.40)]]
-	for j in 3:
-		var q: String = altri[j][0]
-		_bottone(Rect2(o.x + 40 + j * 190, y, 180, 54), altri[j][1], func(): _inizia_tutorial(q), altri[j][2], 23)
-	y += 62
-	_bottone(Rect2(o.x + 40, y, 275, 54), "Dracula: Cacciatori", func(): _inizia_tutorial("V"), BLU, 23)
-	_bottone(Rect2(o.x + 325, y, 275, 54), "Dracula: il Conte", func(): _inizia_tutorial("W"), Color(0.42, 0.05, 0.08), 23)
-	y += 64
+		_bottone(Rect2(o.x + 40, o.y + 618, 560, 70), "Riprendi la partita", _riprendi, VERDE, 30)
+	# un riquadro solo per i tutorial, con il titolo sopra e tutte le partite guidate sotto
+	var y := o.y + 704
+	_acciaio(Rect2(o.x + 40, y, 560, 262))
+	_scritta(Rect2(o.x + 62, y + 12, 516, 44), "Tutorial", f_tit, 34, ORO)
+	var verde := Color(0.08, 0.42, 0.40)
+	var righe := [[["D", "Detective", BLU], ["C", "Criminali", ROSSO], ["2", "In due", ORO.darkened(0.45)]],
+		[["R", "Rain & Fog", verde], ["S", "Solitario", verde]],
+		[["V", "Dracula: Cacciatori", BLU], ["W", "Dracula: il Conte", Color(0.42, 0.05, 0.08)]]]
+	for i in 3:
+		var bw: float = (516.0 - (righe[i].size() - 1) * 10) / righe[i].size()
+		for j in righe[i].size():
+			var q: Array = righe[i][j]
+			var tq: String = q[0]
+			_bottone(Rect2(o.x + 62 + j * (bw + 10), y + 62 + i * 62, bw, 54), q[1], func(): _inizia_tutorial(tq), q[2], 24)
+	y = o.y + 980
 	_bottone(Rect2(o.x + 40, y, 275, 60), "Regolamento", func(): sopra = "regole"; _apri_capitolo({"base": "rf" if _usa_rf() else "base"}.get(variante, variante)), ACCIAIO2, 25)
 	_bottone(Rect2(o.x + 325, y, 275, 60), "Schermo intero", func(): rete.schermo_intero(), ACCIAIO2, 25)
 	# preparazione
@@ -1254,8 +1265,8 @@ func _disegna_menu() -> void:
 	for i in 3:
 		var k := i
 		_scelta(Rect2(r.position.x + 512 + i * 108, yy, 102, 48), ["Lenta", "Normale", "Veloce"][i], velocita == i, func(): velocita = k, 20)
-	if variante == "base":
-		_bottone(Rect2(r.position.x + 30, yy + 54, 800, 46), "Rain & Fog: " + _moduli_txt(), func(): sopra = "moduli", Color(0.08, 0.42, 0.40), 22, true, _usa_rf())
+	if variante != "dracula":
+		_bottone(Rect2(r.position.x + 30, yy + 54, 800, 46), ("Rain & Fog: " if variante == "base" else "Rain & Fog, Fan Made: ") + _moduli_txt(), func(): sopra = "moduli", Color(0.08, 0.42, 0.40), 22, true, _usa_rf())
 	_bottone(Rect2(r.position.x + 30, r.position.y + 906, 800, 76), "Comincia la partita", func(): _inizia(), ROSSO, 40)
 	# telefoni
 	var q := Rect2(o + Vector2(1520, 40), Vector2(360, 1000))
@@ -1285,13 +1296,14 @@ func _alta_riga() -> float:
 	return (_passo_ruoli() - 25) / (2.0 if _passo_ruoli() < 110 else 3.0)
 
 func _moduli_txt() -> String:
-	if rf.solo > 0:
+	var sh := variante == "sherlock"
+	if rf.solo > 0 and not sh:
 		return "solitario, %d Agenti" % rf.solo
 	var l := []
 	for k in [["esp", "Esperti"], ["sei", "5-6 giocatori"], ["fer", "Ferite"], ["ind", "Indizi"]]:
-		if rf[k[0]]:
+		if rf[k[0]] and (not sh or k[0] in ["esp", "fer"]):
 			l.append(k[1])
-	if rf.colpo != "":
+	if rf.colpo != "" and not sh:
 		l.append("Colpo")
 	return ", ".join(PackedStringArray(l)) if not l.is_empty() else "nessun modulo (tocca per sceglierli)"
 
@@ -1352,6 +1364,9 @@ func _disegna_ruolo(i: int, r: Rect2) -> void:
 ## i moduli di Rain & Fog: si possono combinare, tranne il solitario che si gioca per conto suo
 func _disegna_moduli() -> void:
 	_velo()
+	if variante == "sherlock":
+		_disegna_moduli_sherlock()
+		return
 	var r := Rect2(size / 2 - Vector2(820, 450), Vector2(1640, 900))
 	_acciaio(r)
 	_scritta(Rect2(r.position + Vector2(40, 18), Vector2(1100, 50)), "Rain & Fog: scegli i moduli", f_tit, 40, ORO)
@@ -1397,7 +1412,38 @@ func _disegna_moduli() -> void:
 		_scelta(Rect2(r.position.x + 40 + j * 314, y + 42, 302, 62), ["No", "Facile: 5 Agenti", "Normale: 6 Agenti", "Difficile: 7 Agenti", "Impossibile: 8 Agenti"][j], rf.solo == n, func(): rf.solo = n; _cambia_moduli(), 24)
 	_paragrafo(Rect2(r.position.x + 40, y + 118, 1560, 120), "I moduli si possono combinare. Il solitario si gioca invece da solo, con le regole del gioco base e senza Detective. Le regole complete sono nel Regolamento.", f_testo, 25, CARTA)
 
+## variante Fan Made: di Rain & Fog si portano in Sherlock Holmes solo Esperti e Ferite
+func _disegna_moduli_sherlock() -> void:
+	var r := Rect2(size / 2 - Vector2(620, 330), Vector2(1240, 660))
+	_acciaio(r)
+	_scritta(Rect2(r.position + Vector2(40, 18), Vector2(940, 50)), "Rain & Fog con Sherlock Holmes", f_tit, 40, ORO)
+	_bottone(Rect2(r.end.x - 220, r.position.y + 20, 190, 52), "Fatto", func(): sopra = "", VERDE)
+	var rt := Rect2(r.position + Vector2(40, 88), Vector2(1160, 106))
+	_carta_vecchia(rt)
+	_scritta(Rect2(rt.position + Vector2(22, 12), Vector2(190, 82)), "Fan Made", f_tit, 38, ROSSO)
+	_paragrafo(Rect2(rt.position + Vector2(232, 16), Vector2(906, 80)), "Questa combinazione non è nei regolamenti ufficiali: è una variante della ludoteca. I dettagli sono nel Regolamento, capitolo Sherlock Holmes.", f_testo, 26, INCHIOSTRO)
+	var voci := [
+		["esp", "Esperti", "tes/ped_scagnozzo_e", "Con una carta gialla un Agente diventa Esperto, con una viola uno Scagnozzo. Il loro dado è migliore. Gli Agenti Esperti mettono Posti di Blocco; dove c'è uno Scagnozzo Esperto non si indaga, nemmeno per cercare la Bomba."],
+		["fer", "Ferite", "carte/ferita", "Chi è colpito e non ha carte da scartare prende carte Ferita. Vale anche per le esplosioni: occupano posto in mano finché non ci si cura con un'Azione."]]
+	for j in 2:
+		var q: Array = voci[j]
+		var c := Rect2(r.position + Vector2(40 + j * 590, 214), Vector2(570, 400))
+		var su: bool = rf[q[0]]
+		_box(c, Color(0.08, 0.34, 0.33) if su else ACCIAIO2, ORO if su else Color(0.04, 0.05, 0.08), 4, 10)
+		_img(q[2], Rect2(c.position + Vector2(18, 18), Vector2(120, 140)))
+		_scritta(Rect2(c.position + Vector2(160, 34), Vector2(390, 50)), q[1], f_tit, 38, ORO)
+		_scritta(Rect2(c.position + Vector2(160, 92), Vector2(390, 40)), "si usa" if su else "non si usa", f_corsivo, 30, CARTA)
+		_paragrafo(Rect2(c.position + Vector2(22, 180), Vector2(526, 206)), q[3], f_testo, 28, CARTA)
+		var k: String = q[0]
+		_zona(c, func(): _tocca_modulo(k))
+
 func _tocca_modulo(k: String) -> void:
+	if variante == "sherlock":
+		rf[k] = not rf[k]
+		if k == "esp" and not rf.esp:
+			rf.sei = false
+		_cambia_moduli()
+		return
 	rf[k] = not rf[k] or rf.solo > 0
 	if k == "sei" and rf.sei:
 		rf.esp = true
@@ -1676,6 +1722,8 @@ func _riepilogo(segreti: bool) -> Array:
 			r.append("Guardie: %d." % c.gua)
 	if m.rf("ind"):
 		r.append("Indizi trovati: %d. Ogni scoperta vale %d Pericolo." % [s.ind.presi.size(), 1 + s.ind.presi.size()])
+	if m.sherlock() and (m.rf("esp") or m.rf("fer")):
+		r.append("Variante Fan Made: Rain & Fog con Sherlock Holmes.")
 	if m.rf("esp"):
 		r.append("Posti di Blocco sulle strade: %d." % s.blocchi.size())
 	if m.solo():

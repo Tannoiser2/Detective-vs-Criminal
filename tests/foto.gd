@@ -19,6 +19,8 @@ func _init() -> void:
 		while n < 400 and sc.m.s.vince == "" and not (sc.m.s.attivo.begins_with(par.umano) and sc.m.s.dec.is_empty() and not sc._chi().ia):
 			sc._avanza_prova(1); n += 1
 		sc.prossimo = 0.0
+	if par.has("ripresa"):   # il menu con una partita da riprendere
+		sc._al_menu()
 	if par.has("pagina"):
 		sc.sopra = "regole"; sc.pagina = int(par.pagina)
 	if par.has("sopra"):

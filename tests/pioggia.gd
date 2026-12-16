@@ -40,14 +40,22 @@ func _init() -> void:
 	var tutti := Dati.PERS.keys()
 	var usati := {}
 	var vinte := {}
-	for g in 600:
+	for g in 900:
 		m = Motore.new()
 		var c: Array = tutti.filter(func(x): return "C" in Dati.PERS[x][2]); c.shuffle(); c = c.slice(0, 2)
 		var d: Array = tutti.filter(func(x): return "D" in Dati.PERS[x][2] and not x in c); d.shuffle()
 		var rf := {"esp": randf() < .5, "sei": randf() < .3, "fer": randf() < .5, "ind": randf() < .5, "colpo": ["", "corona", "lingotti", "bracciale"][g % 4], "solo": 0}
 		if g % 5 == 4:
 			rf.solo = 5 + randi() % 4
-		m.nuova({"rf": rf, "due": g % 7 == 0, "crim": c, "det": d.slice(0, 2), "seme": g, "tesori": 3})
+		var sh := g >= 600   # Fan Made: Esperti e Ferite con Sherlock Holmes (gli altri moduli vanno ignorati)
+		if sh:
+			c = ["moriarty"]
+			d = tutti.filter(func(x): return "D" in Dati.PERS[x][2]); d.shuffle()
+			rf.esp = g % 3 != 0
+			rf.fer = g % 3 != 1
+		m.nuova({"var": "sherlock" if sh else "base", "rf": rf, "due": g % 7 == 0, "crim": c, "det": d.slice(0, 2), "seme": g, "tesori": 3})
+		if sh and (m.rf("ind") or m.rf("sei") or m.rf("colpo") != "" or m.solo() or m.rf("esp") != rf.esp or m.rf("fer") != rf.fer):
+			print("MODULI ", m.s.rf); err += 1
 		var n := 0
 		while m.s.vince == "" and n < 8000:
 			var o := m.opzioni()
@@ -77,12 +85,12 @@ func _init() -> void:
 				tot += m.s.pers[p].mano.size()
 				if m.s.pers[p].mano.size() + m.ferite(p) > 5 or m.ferite(p) < 0:
 					print("MANO ", g, x, m.s.pers[p]); err += 1
-			if tot != 44:
+			if tot + (1 if m.s.bomba != "" else 0) != 44:
 				print("CARTE ", tot, " ", g, x); err += 1; break
 			if m.in_gioco("A").size() > (8 if m.solo() else 4) or m.in_gioco("S").size() > 2 or m.s.blocchi.size() > 5:
 				print("PEZZI ", g, x); err += 1
 		vinte[m.s.vince] = vinte.get(m.s.vince, 0) + 1
-	print("600 partite a caso: ", vinte)
+	print("900 partite a caso: ", vinte)
 	var ks := usati.keys(); ks.sort()
 	for k in ks: printraw(k, "=", usati[k], "  ")
 	print("\nerrori: ", err)

@@ -19,6 +19,7 @@ Si apre da `https://detective-vs-criminal.ludoteca-digitale.com/`.
 - Gioco base (3 o 5 Tesori) e Sherlock Holmes, con 19 personaggi, 28 Azioni Speciali e 51 Eventi.
 - Rain & Fog: Esperti, quinto e sesto giocatore, Ferite, Indizi, i tre Colpi, solitario e cooperativo. I moduli si
   combinano (`s.rf` nel motore).
+- Fan Made: Esperti e Ferite si possono usare anche con Sherlock Holmes (non è nei regolamenti ufficiali).
 - Darkness of Dracula: gioco a sé (`scripts/vampiro.gd`, che estende il motore), con Castello e Ospedali facoltativi.
 
 Il regolamento completo è nel gioco, in quattro capitoli, compresi i chiarimenti sui punti che i libretti lasciano aperti.
