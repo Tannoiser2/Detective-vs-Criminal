@@ -23,7 +23,7 @@ Si apre da `https://detective-vs-criminal.ludoteca-digitale.com/`.
 - Darkness of Dracula: gioco a sé (`scripts/vampiro.gd`, che estende il motore), con Castello e Ospedali facoltativi.
 
 Il regolamento completo è nel gioco, in quattro capitoli, compresi i chiarimenti sui punti che i libretti lasciano aperti.
-Ci sono sette tutorial guidati: Detective, Criminali, in due, Rain & Fog, solitario, Cacciatori, Dracula.
+Ci sono nove tutorial guidati: Detective, Criminali, in due, Rain & Fog, solitario, Sherlock, Moriarty, Van Helsing, Dracula.
 
 Da controllare sui dadi veri, perché i libretti non dicono quante facce hanno: dado Esperti (qui 3 Colpito, 3 Minaccia) e
 dado Dracula (qui 2 Morso, 2 Artiglio, 2 Minaccia).

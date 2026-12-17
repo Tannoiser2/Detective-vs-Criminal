@@ -89,9 +89,9 @@ var pizzico_c := Vector2.ZERO
 var multi := false
 
 # tutorial
-var tutorial := ""                 # "" | D | C | 2 (in due) | R (Rain & Fog) | S (solitario) | V (Cacciatori) | W (Dracula)
-const TUT_C := ["C", "S", "W"]      # quelli in cui si guidano i Criminali
-const TUT_CHI := {"C": "zoltan", "S": "zoltan", "V": "helsing", "W": "dracula"}
+var tutorial := ""                 # "" | D | C | 2 (in due) | R (Rain & Fog) | S (solitario) | H (Sherlock) | M (Moriarty) | V (Cacciatori) | W (Dracula)
+const TUT_C := ["C", "S", "M", "W"]      # quelli in cui si guidano i Criminali
+const TUT_CHI := {"C": "zoltan", "S": "zoltan", "H": "sherlock", "M": "moriarty", "V": "helsing", "W": "dracula"}
 var tut := {}
 var tut_visti := {}
 
@@ -382,7 +382,7 @@ func _sistema_pedine() -> void:
 		pos[b] = _citta_pos(m.pezzo(b).c)
 
 func _inizia_tutorial(sq: String) -> void:
-	variante = "dracula" if sq in ["V", "W"] else "base"
+	variante = {"V": "dracula", "W": "dracula", "H": "sherlock", "M": "sherlock"}.get(sq, "base")
 	tesori = 3
 	castello = false
 	ospedali = false
@@ -404,7 +404,7 @@ func _inizia_tutorial(sq: String) -> void:
 		r.liv = "facile" if r.sq != mia else "normale"
 	if sq == "2":
 		_accoppia()
-	_inizia({"D": 1905, "C": 1911, "V": 1897, "W": 1898, "R": 1913, "S": 1914}.get(sq, 1907))
+	_inizia({"D": 1905, "C": 1911, "V": 1897, "W": 1898, "R": 1913, "S": 1914, "H": 1891, "M": 1893}.get(sq, 1907))
 
 func _riprendi() -> void:
 	if salvata == null:
@@ -1218,8 +1218,8 @@ func _disegna_menu() -> void:
 	_scritta(Rect2(o.x + 62, y + 12, 516, 44), "Tutorial", f_tit, 34, ORO)
 	var verde := Color(0.08, 0.42, 0.40)
 	var righe := [[["D", "Detective", BLU], ["C", "Criminali", ROSSO], ["2", "In due", ORO.darkened(0.45)]],
-		[["R", "Rain & Fog", verde], ["S", "Solitario", verde]],
-		[["V", "Dracula: Cacciatori", BLU], ["W", "Dracula: il Conte", Color(0.42, 0.05, 0.08)]]]
+		[["H", "Sherlock", BLU], ["M", "Moriarty", ROSSO], ["R", "Rain & Fog", verde]],
+		[["V", "Van Helsing", BLU], ["W", "Dracula", ROSSO], ["S", "Solitario", verde]]]
 	for i in 3:
 		var bw: float = (516.0 - (righe[i].size() - 1) * 10) / righe[i].size()
 		for j in righe[i].size():
@@ -2762,6 +2762,16 @@ func _condizione(q: String) -> bool:
 	if q.begins_with("opz:"):
 		return pronto and _opzioni().any(func(o): return o.t == q.substr(4))
 	match q:
+		"bomba_c", "bomba_mia":
+			return mostra.is_empty() and m.s.bomba != ""
+		"piazza", "esplodi":
+			return pronto and _opzioni().any(func(o): return o.t == "bomba" and o.m == q)
+		"esplosa":
+			return mostra.is_empty() and not m.s.tens.is_empty()
+		"disinnescata":
+			return mostra.is_empty() and m.s.diario.any(func(d): return "disinnescata" in d.t)
+		"lucchetti":
+			return pronto and dec == "" and m.s.attivo == "P0" and m.s.bomba == "" and m.fatte("P0") >= 1
 		"carta":
 			return pronto and dec == "" and m.s.attivo != "" and m.s.attivo[0] == "P" and not m.pezzo(m.s.attivo).mano.is_empty()
 		"recluta":

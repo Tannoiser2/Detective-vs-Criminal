@@ -3,7 +3,7 @@ extends SceneTree
 func _init() -> void:
 	var err := 0
 	var chi := Array(OS.get_cmdline_user_args())
-	for sq in (chi if not chi.is_empty() else ["D", "C", "2", "R", "S", "V", "W"]):
+	for sq in (chi if not chi.is_empty() else ["D", "C", "2", "R", "S", "H", "M", "V", "W"]):
 		var sc = load("res://scenes/main.tscn").instantiate()
 		root.add_child(sc)
 		await create_timer(0.2).timeout
